@@ -176,8 +176,18 @@
                     <div class="form-group">
                         <label>مدة الاشتراك</label>
                         <select id="plan_select" onchange="recalcExpiry()">
+                            <option value="1">شهر واحد</option>
+                            <option value="2">شهران</option>
+                            <option value="3">3 أشهر</option>
+                            <option value="4">4 أشهر</option>
                             <option value="5">5 أشهر</option>
-                            <option value="12" selected>12 شهر</option>
+                            <option value="6">6 أشهر</option>
+                            <option value="7">7 أشهر</option>
+                            <option value="8">8 أشهر</option>
+                            <option value="9">9 أشهر</option>
+                            <option value="10">10 أشهر</option>
+                            <option value="11">11 شهراً</option>
+                            <option value="12" selected>12 شهراً (سنوي)</option>
                         </select>
                     </div>
 
@@ -245,7 +255,21 @@
         const USERS_API = "/api/users";
         const EXPORT_API = "/api/export";
         let retryTimer = null;
-        const PLANS = { "5": { months: 5, label: "5 أشهر", minutes: 5*30*24*60 }, "12": { months: 12, label: "12 شهر", minutes: 12*30*24*60 } };
+
+        // ═══════════════════════════════════════════════════════════
+        //  توليد الباقات ديناميكياً: من شهر واحد حتى 12 شهراً (مرن)
+        // ═══════════════════════════════════════════════════════════
+        const PLANS = {};
+        for (let m = 1; m <= 12; m++) {
+            let label;
+            if (m === 1) label = "شهر واحد";
+            else if (m === 2) label = "شهران";
+            else if (m <= 10) label = `${m} أشهر`;
+            else if (m === 11) label = "11 شهراً";
+            else label = "12 شهراً (سنوي)";
+            PLANS[String(m)] = { months: m, label, minutes: m * 30 * 24 * 60 };
+        }
+
         let allSubs = [];
         let filteredSubs = [];
         let allUsers = [];
@@ -326,7 +350,17 @@
             document.getElementById("expires_at").value = end.getTime(); document.getElementById("expires_display").value = end.toLocaleDateString("ar-EG");
         }
         function fmtEpoch(ms) { if (!ms) return "-"; const d = new Date(Number(ms)); return isNaN(d.getTime()) ? "-" : d.toLocaleDateString("ar-EG"); }
-        function inferPlanKey(s) { if (!s.expires_at || !s.created_at) return "12"; const days = (Number(s.expires_at) - new Date(s.created_at).getTime()) / (1000*60*60*24); return days > 200 ? "12" : "5"; }
+
+        // تقريب المدة لأقرب عدد أشهر بين 1 و12 لدعم كل الباقات المرنة
+        function inferPlanKey(s) {
+            if (!s.expires_at || !s.created_at) return "12";
+            const days = (Number(s.expires_at) - new Date(s.created_at).getTime()) / (1000 * 60 * 60 * 24);
+            let months = Math.round(days / 30);
+            if (months < 1) months = 1;
+            if (months > 12) months = 12;
+            return String(months);
+        }
+
         function userId(u) { return u.bound_user_id ?? u.code ?? ""; }
         function userName(u) { return u.bound_user_id ?? u.code ?? ""; }
         function userIp(u) { return u.public_ip ?? u.bound_ip ?? ""; }
