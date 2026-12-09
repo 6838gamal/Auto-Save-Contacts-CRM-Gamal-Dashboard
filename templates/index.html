@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>لوحة إدارة أكواد الاشتراك</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+    <!-- ═══════════════════════════════════════════════════
+         الشريط الجانبي (يظهر على اليمين في الديسكتوب)
+         ═══════════════════════════════════════════════════ -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-brand">
+            <div class="brand-icon">🛡️</div>
+            <div class="brand-text">
+                <h2>لوحة الإدارة</h2>
+                <p>إدارة أكواد الاشتراك</p>
+            </div>
+        </div>
+        <nav class="sidebar-nav">
+            <a href="#" class="nav-item active"><span class="nav-icon">🔲</span><span>الأكواد الرئيسية</span></a>
+            <a href="#" class="nav-item"><span class="nav-icon">⚙️</span><span>الإعدادات</span></a>
+            <a href="#" class="nav-item"><span class="nav-icon">📊</span><span>التقارير</span></a>
+            <a href="#" class="nav-item"><span class="nav-icon">❓</span><span>مساعدة</span></a>
+        </nav>
+        <div class="sidebar-footer">
+            <a href="#" class="nav-item logout"><span class="nav-icon">🚪</span><span>تسجيل الخروج</span></a>
+        </div>
+    </aside>
+
+    <!-- المحتوى الرئيسي -->
+    <main class="main-content">
+        
+        <!-- الشريط العلوي (يحتوي على زر القائمة في الجوال) -->
+        <header class="top-header">
+            <!-- زر القائمة (يظهر فقط في الجوال) -->
+            <button class="menu-toggle" onclick="toggleMobileMenu()">
+                <span></span><span></span><span></span>
+            </button>
+
+            <div class="header-title">
+                <h1>لوحة إدارة أكواد الاشتراك</h1>
+                <p>إدارة سهلة .. تحكم أفضل</p>
+            </div>
+
+            <div class="user-profile">
+                <div class="user-info">
+                    <span class="greeting">مرحباً بك</span>
+                    <strong class="user-name">مدير النظام</strong>
+                </div>
+                <div class="user-avatar">👤</div>
+            </div>
+        </header>
+
+        <!-- البطاقات الإحصائية -->
+        <section class="stats-grid">
+            <div class="stat-card purple">
+                <div class="stat-icon">🔑</div>
+                <div class="stat-data">
+                    <span class="stat-value" id="stat-unused">0</span>
+                    <span class="stat-label">غير مستخدمة</span>
+                </div>
+            </div>
+            <div class="stat-card red">
+                <div class="stat-icon">⏰</div>
+                <div class="stat-data">
+                    <span class="stat-value" id="stat-expired">0</span>
+                    <span class="stat-label">منتهية</span>
+                </div>
+            </div>
+            <div class="stat-card green">
+                <div class="stat-icon">✅</div>
+                <div class="stat-data">
+                    <span class="stat-value" id="stat-active">0</span>
+                    <span class="stat-label">نشطة</span>
+                </div>
+            </div>
+            <div class="stat-card blue">
+                <div class="stat-icon">📱</div>
+                <div class="stat-data">
+                    <span class="stat-value" id="stat-devices">0</span>
+                    <span class="stat-label">أجهزة مرتبطة</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- زر الإضافة العريض -->
+        <button class="btn-add-main" onclick="openModal()">
+            <span class="plus-icon">+</span> إضافة كود جديد
+        </button>
+
+        <!-- شريط الأدوات -->
+        <section class="filter-section">
+            <div class="filter-header">
+                <h3>خيارات البحث والفلترة</h3>
+                <span class="icon-gear">⚙️</span>
+            </div>
+            <div class="search-bar">
+                <input type="text" id="table-search" placeholder="ابحث بالكود أو اسم المستخدم أو رقم الجهاز..." oninput="filterTable(this.value)">
+                <button class="search-btn" type="button">🔍</button>
+            </div>
+            <div class="filter-pills">
+                <button class="pill active" data-filter="all" onclick="setFilter('all', this)">🔲 الكل</button>
+                <button class="pill" data-filter="active" onclick="setFilter('active', this)">✅ نشطة</button>
+                <button class="pill" data-filter="expired" onclick="setFilter('expired', this)">⏰ منتهية</button>
+                <button class="pill" data-filter="unused" onclick="setFilter('unused', this)">➖ غير مستخدمة</button>
+            </div>
+            <div class="action-row">
+                <div class="export-group">
+                    <button class="btn-export" onclick="exportAll('csv')">CSV ⬇️</button>
+                    <button class="btn-export" onclick="exportAll('xlsx')">Excel 📊</button>
+                    <button class="btn-export" onclick="openExportPicker()">تصدير المحدد 🎯</button>
+                </div>
+                <div class="refresh-info" onclick="loadSubs(false)" style="cursor:pointer;">
+                    <span>تحديث الآن</span> <span id="refresh-indicator">🔄</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 
+          ═══════════════════════════════════════════════════
+          الجدول مع سكرول داخلي (يعرض 5 صفوف فقط)
+          ═══════════════════════════════════════════════════
+        -->
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th style="width: 40px;"><input type="checkbox" id="select-all" onchange="toggleSelectAll(this.checked)"></th>
+                        <th>كود الاشتراك</th>
+                        <th>اسم المستخدم</th>
+                        <th>نوع الجهاز</th>
+                        <th>تاريخ الانتهاء</th>
+                        <th>الحالة</th>
+                        <th>إجراءات</th>
+                    </tr>
+                </thead>
+                <tbody id="subs-table-body"></tbody>
+            </table>
+        </div>
+
+        <!-- الترقيم -->
+        <div class="pagination-row">
+            <div class="page-info" id="page-info">إظهار 0 من 0 كود</div>
+        </div>
+    </main>
+
+    <!-- الخلفية المعتمة للقائمة الجانبية (في الجوال) -->
+    <div class="sidebar-overlay" id="sidebar-overlay" onclick="toggleMobileMenu()"></div>
+
+    <!-- نافذة الإضافة/التعديل (Modal) -->
+    <div class="modal-overlay hidden" id="modal-overlay" onclick="closeModal(event)">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <h2 id="modal-title">إضافة كود جديد</h2>
+                <button class="close-btn" type="button" onclick="closeModal()">✖</button>
+            </div>
+            <form id="sub-form">
+                <input type="hidden" id="sub-code-hidden">
+                <input type="hidden" id="bound_user_id">
+                <input type="hidden" id="bound_ip">
+
+                <div class="modal-grid">
+                    <div class="form-group full-width">
+                        <label>كود الاشتراك (توليد تلقائي)</label>
+                        <div class="input-with-btn">
+                            <input type="text" id="code" readonly placeholder="سيتم التوليد">
+                            <button type="button" onclick="setGeneratedCode()" title="توليد">🎲</button>
+                            <button type="button" onclick="copyCode(document.getElementById('code').value, this)" title="نسخ">📋</button>
+                        </div>
+                        <small id="code-warn" style="color:red;"></small>
+                    </div>
+
+                    <div class="form-group">
+                        <label>مدة الاشتراك</label>
+                        <select id="plan_select" onchange="recalcExpiry()">
+                            <option value="5">5 أشهر</option>
+                            <option value="12" selected>12 شهر</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>تاريخ البدء</label>
+                        <input type="date" id="start_date" onchange="recalcExpiry()">
+                    </div>
+
+                    <div class="form-group">
+                        <label>تاريخ الانتهاء (تلقائي)</label>
+                        <input type="text" id="expires_display" readonly placeholder="—">
+                        <input type="hidden" id="expires_at">
+                    </div>
+
+                    <div class="form-group">
+                        <label>الحالة</label>
+                        <select id="is_active">
+                            <option value="true" selected>✅ مفعّل</option>
+                            <option value="false">⛔ موقوف</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>الاسم الرباعي للمستخدم</label>
+                        <input type="text" id="user_fullname" placeholder="مثال: محمد أحمد علي" maxlength="120">
+                    </div>
+
+                    <div class="form-group full-width user-picker">
+                        <label>الجهاز المرتبط (بحث بالكود/IP/الاسم)</label>
+                        <div class="user-picker-box">
+                            <input type="text" id="user-search" placeholder="🔍 ابحث عن جهاز..." autocomplete="off">
+                            <button type="button" class="user-clear" onclick="clearUser()">✖</button>
+                            <div id="user-dropdown" class="user-dropdown hidden"></div>
+                        </div>
+                        <small id="user-selected-hint" class="user-hint"></small>
+                        
+                        <div id="user-details-card" class="user-details-card hidden">
+                            <div class="detail-item"><span class="detail-label">ID:</span> <span class="detail-value mono" id="detail-id">-</span></div>
+                            <div class="detail-item"><span class="detail-label">الموديل:</span> <span class="detail-value" id="detail-model">-</span></div>
+                            <div class="detail-item"><span class="detail-label">IP:</span> <span class="detail-value mono" id="detail-ip">-</span></div>
+                            <div class="detail-item"><span class="detail-label">النظام:</span> <span class="detail-value" id="detail-os">-</span></div>
+                            <div class="detail-actions" style="grid-column: 1/-1; margin-top:10px;">
+                                <button type="button" onclick="exportUserContacts('csv')" style="width:100%; padding:8px; border-radius:8px; border:1px solid #ccc; cursor:pointer;">📇 تصدير جهات الاتصال (CSV)</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>ملاحظات (اختياري)</label>
+                        <textarea id="notes" placeholder="ملاحظات إضافية..." rows="2"></textarea>
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn-cancel" onclick="closeModal()">إلغاء ✖</button>
+                    <button type="submit" class="btn-save">حفظ 💾</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        /* نفس السكريبت السابق بالكامل مع إضافة دالة فتح/إغلاق القائمة في الجوال */
+        const API = "/api/subscriptions";
+        const USERS_API = "/api/users";
+        const EXPORT_API = "/api/export";
+        let retryTimer = null;
+        const PLANS = { "5": { months: 5, label: "5 أشهر", minutes: 5*30*24*60 }, "12": { months: 12, label: "12 شهر", minutes: 12*30*24*60 } };
+        let allSubs = [];
+        let filteredSubs = [];
+        let allUsers = [];
+        let selectedUser = null;
+        let currentFilter = 'all';
+        let currentSearch = "";
+        let userSearchTimer = null;
+        let copyToastTimer = null;
+        let autoRefreshTimer = null;
+        let isRefreshing = false;
+        let lastDataHash = "";
+
+        document.addEventListener("DOMContentLoaded", () => {
+            bindUserPicker();
+            document.getElementById("start_date").value = new Date().toISOString().slice(0, 10);
+            recalcExpiry();
+            setGeneratedCode();
+            loadSubs(false);
+            startAutoRefresh();
+            document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+        });
+
+        // فتح/إغلاق القائمة الجانبية في الجوال
+        function toggleMobileMenu() {
+            document.getElementById("sidebar").classList.toggle("active");
+            document.getElementById("sidebar-overlay").classList.toggle("active");
+        }
+
+        const AUTO_REFRESH_MS = 15000;
+        function hashData(data) { try { return data.map(s => `${s.code}|${s.bound_user_id}|${s.expires_at}|${s.is_active}|${s.user_fullname || ""}`).join("§"); } catch { return String(Date.now()); } }
+        function startAutoRefresh() { stopAutoRefresh(); autoRefreshTimer = setInterval(() => { if (document.visibilityState === "visible") loadSubs(true); }, AUTO_REFRESH_MS); }
+        function stopAutoRefresh() { if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; } }
+        document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") loadSubs(true); });
+        window.addEventListener("online", () => loadSubs(true));
+
+        function openModal() { document.getElementById("modal-overlay").classList.remove("hidden"); resetForm(); setTimeout(() => document.getElementById("user-search").focus(), 100); }
+        function closeModal(e) { if (e && e.target !== e.currentTarget) return; document.getElementById("modal-overlay").classList.add("hidden"); }
+        function resetForm() {
+            document.getElementById("sub-form").reset();
+            document.getElementById("sub-code-hidden").value = "";
+            document.getElementById("is_active").value = "true";
+            document.getElementById("plan_select").value = "12";
+            document.getElementById("start_date").value = new Date().toISOString().slice(0, 10);
+            recalcExpiry();
+            document.getElementById("modal-title").textContent = "إضافة كود جديد";
+            clearUser();
+            setGeneratedCode();
+        }
+
+        function showCopyToast(msg, isError = false) {
+            let toast = document.getElementById("copy-toast");
+            if (!toast) { toast = document.createElement("div"); toast.id = "copy-toast"; toast.className = "copy-toast"; document.body.appendChild(toast); }
+            toast.textContent = msg; toast.classList.toggle("error", !!isError); toast.classList.add("show");
+            clearTimeout(copyToastTimer); copyToastTimer = setTimeout(() => toast.classList.remove("show"), 1800);
+        }
+
+        async function safeFetch(url, options = {}) {
+            try {
+                const res = await fetch(url, options);
+                if (!res.ok) {
+                    let detail = `HTTP ${res.status}`;
+                    try { const data = await res.json(); detail = data.detail || data.message || JSON.stringify(data); } catch {}
+                    alert(`❌ ${detail}`); return null;
+                }
+                return await res.json();
+            } catch (err) { alert(`❌ فشل الاتصال بالخادم: ${err.message}`); return null; }
+        }
+
+        function generateCode() { const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; return [4,4,4].map(len => Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join("")).join("-"); }
+        function generateUniqueCode() { const existing = new Set(allSubs.map(s => String(s.code).toUpperCase())); for (let i = 0; i < 20; i++) { const c = generateCode(); if (!existing.has(c)) return c; } return generateCode(); }
+        function setGeneratedCode() { const code = generateUniqueCode(); document.getElementById("code").value = code; document.getElementById("code-warn").textContent = ""; }
+
+        function recalcExpiry() {
+            const planKey = document.getElementById("plan_select").value; const plan = PLANS[planKey];
+            const startVal = document.getElementById("start_date").value;
+            if (!startVal) { document.getElementById("expires_display").value = "—"; document.getElementById("expires_at").value = ""; return; }
+            const start = new Date(startVal + "T00:00:00"); const end = new Date(start); end.setMonth(end.getMonth() + plan.months);
+            document.getElementById("expires_at").value = end.getTime(); document.getElementById("expires_display").value = end.toLocaleDateString("ar-EG");
+        }
+        function fmtEpoch(ms) { if (!ms) return "-"; const d = new Date(Number(ms)); return isNaN(d.getTime()) ? "-" : d.toLocaleDateString("ar-EG"); }
+        function inferPlanKey(s) { if (!s.expires_at || !s.created_at) return "12"; const days = (Number(s.expires_at) - new Date(s.created_at).getTime()) / (1000*60*60*24); return days > 200 ? "12" : "5"; }
+        function userId(u) { return u.bound_user_id ?? u.code ?? ""; }
+        function userName(u) { return u.bound_user_id ?? u.code ?? ""; }
+        function userIp(u) { return u.public_ip ?? u.bound_ip ?? ""; }
+
+        function dedupeUsers(list) { const seen = new Map(); for (const u of list) { const key = String(userId(u) || u.install_uuid || "").trim(); if (!key) continue; if (!seen.has(key)) seen.set(key, u); } return Array.from(seen.values()); }
+        async function searchUsers(query) { try { const url = query.trim() ? `${USERS_API}?q=${encodeURIComponent(query)}&limit=50` : `${USERS_API}?limit=50`; const res = await fetch(url); return res.ok ? await res.json() : []; } catch { return []; } }
+
+        function bindUserPicker() {
+            const input = document.getElementById("user-search"); const dd = document.getElementById("user-dropdown");
+            input.addEventListener("input", () => {
+                clearTimeout(userSearchTimer);
+                userSearchTimer = setTimeout(async () => {
+                    const raw = await searchUsers(input.value); allUsers = dedupeUsers(raw);
+                    if (!allUsers.length) dd.innerHTML = `<div class="user-empty">لا توجد نتائج</div>`;
+                    else dd.innerHTML = allUsers.map(u => `<div class="user-item" onclick="selectUser(JSON.parse(decodeURIComponent('${encodeURIComponent(JSON.stringify(u))}')))"><div><span class="user-name mono">${u.bound_user_id || u.code}</span></div><span class="user-ip">${u.device_model || u.public_ip || ''}</span></div>`).join("");
+                    dd.classList.remove("hidden");
+                }, 300);
+            });
+            document.addEventListener("click", (e) => { if (!e.target.closest(".user-picker")) dd.classList.add("hidden"); });
+        }
+
+        function selectUser(u) {
+            selectedUser = u; document.getElementById("bound_user_id").value = userId(u); document.getElementById("user-search").value = userName(u); document.getElementById("bound_ip").value = userIp(u) || ""; document.getElementById("user_fullname").value = u.user_fullname || "";
+            document.getElementById("detail-id").textContent = userId(u) || "-"; document.getElementById("detail-model").textContent = u.device_model || "-"; document.getElementById("detail-ip").textContent = userIp(u) || "-"; document.getElementById("detail-os").textContent = u.os_version || "-";
+            document.getElementById("user-details-card").classList.remove("hidden");
+            const hint = document.getElementById("user-selected-hint"); hint.textContent = `✅ مرتبط بـ: ${userId(u)}`; hint.style.color = "var(--success)";
+            document.getElementById("user-dropdown").classList.add("hidden");
+        }
+        function clearUser() {
+            selectedUser = null; document.getElementById("bound_user_id").value = ""; document.getElementById("user-search").value = ""; document.getElementById("bound_ip").value = ""; document.getElementById("user_fullname").value = ""; document.getElementById("user-selected-hint").textContent = "";
+            document.getElementById("user-dropdown").classList.add("hidden"); document.getElementById("user-details-card").classList.add("hidden");
+        }
+
+        async function copyCode(code, btnEl) {
+            if (!code) return;
+            try { await navigator.clipboard.writeText(code); showCopyToast(`✅ تم النسخ: ${code}`); if (btnEl) { const orig = btnEl.innerHTML; btnEl.innerHTML = "✅"; setTimeout(() => btnEl.innerHTML = orig, 1500); } } catch { showCopyToast("❌ فشل النسخ", true); }
+        }
+
+        function exportAll(format) { if (!allSubs.length) return alert("لا توجد بيانات"); window.location.href = `${EXPORT_API}/subscriptions?format=${format}`; }
+        function openExportPicker() {
+            const selected = Array.from(document.querySelectorAll(".row-select:checked")).map(cb => cb.value);
+            if (!selected.length) return alert("لم تحدد أي سجل.");
+            const format = prompt("اختر الصيغة (csv أو xlsx):", "csv"); if (!format) return;
+            window.location.href = `${EXPORT_API}/subscriptions?format=${format.toLowerCase()}&codes=${encodeURIComponent(selected.join(","))}`;
+        }
+        function exportUserContacts(format = "csv") { const uid = document.getElementById("bound_user_id").value; if (!uid) return alert("اختر جهازاً أولاً"); window.location.href = `${EXPORT_API}/contacts/${encodeURIComponent(uid)}?format=${format}`; }
+
+        function setFilter(type, btn) { document.querySelectorAll('.pill').forEach(p => p.classList.remove('active')); btn.classList.add('active'); currentFilter = type; applyFilters(); }
+        function filterTable(query) { currentSearch = query.trim().toLowerCase(); applyFilters(); }
+        
+        function applyFilters() {
+            filteredSubs = allSubs.filter(s => {
+                const matchSearch = !currentSearch || String(s.code).toLowerCase().includes(currentSearch) || String(s.user_fullname || "").toLowerCase().includes(currentSearch) || String(s.bound_user_id || "").toLowerCase().includes(currentSearch) || String(s.public_ip || "").toLowerCase().includes(currentSearch) || String(s.device_model || "").toLowerCase().includes(currentSearch);
+                if (!matchSearch) return false;
+                const isExpired = s.expires_at && Date.now() >= Number(s.expires_at);
+                const isUnused = !s.bound_user_id;
+                if (currentFilter === 'active') return s.is_active && !isExpired;
+                if (currentFilter === 'expired') return isExpired;
+                if (currentFilter === 'unused') return isUnused;
+                return true;
+            });
+            renderUI();
+        }
+
+        function renderUI() {
+            updateStats();
+            const tbody = document.getElementById("subs-table-body");
+            if (!filteredSubs.length) {
+                tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:20px;">لا توجد نتائج</td></tr>`;
+                updatePagination(); return;
+            }
+            const getStatus = (s) => { if (!s.is_active) return { cls: 'unused', text: '⛔ موقوف' }; if (s.expires_at && Date.now() >= Number(s.expires_at)) return { cls: 'expired', text: '⏰ منتهي' }; return { cls: 'active', text: '✅ نشط' }; };
+            const getDeviceIcon = (os) => { if (!os) return '❓'; os = os.toLowerCase(); if (os.includes('android')) return '🤖'; if (os.includes('ios') || os.includes('iphone')) return '🍏'; if (os.includes('windows')) return '🪟'; return '📱'; };
+            
+            tbody.innerHTML = filteredSubs.map(s => {
+                const st = getStatus(s); const enc = encodeURIComponent(JSON.stringify(s));
+                return `<tr>
+                    <td><input type="checkbox" class="row-select" value="${s.code}"></td>
+                    <td style="font-family:monospace; font-weight:800; color:var(--primary);">${s.code} <button onclick="copyCode('${s.code}', this)" style="background:none;border:none;cursor:pointer;">📋</button></td>
+                    <td>${s.user_fullname || '<span style="color:#ccc">—</span>'}</td>
+                    <td>${getDeviceIcon(s.os_version)} ${s.os_version || '-'}</td>
+                    <td style="direction:ltr; text-align:right;">${s.is_lifetime ? '∞' : fmtEpoch(s.expires_at)}</td>
+                    <td><span class="status-badge ${st.cls}">${st.text}</span></td>
+                    <td><div class="action-btns"><button class="btn-edit" onclick="editSub(JSON.parse(decodeURIComponent('${enc}')))" title="تعديل">✏️</button><button class="btn-delete" onclick="deleteSub('${s.code}')" title="حذف">🗑️</button></div></td>
+                </tr>`;
+            }).join("");
+            updatePagination();
+        }
+
+        function updateStats() {
+            let active = 0, expired = 0, unused = 0;
+            allSubs.forEach(s => { if (!s.bound_user_id) unused++; else if (s.expires_at && Date.now() >= Number(s.expires_at)) expired++; else if (s.is_active) active++; });
+            document.getElementById("stat-unused").textContent = unused; document.getElementById("stat-active").textContent = active; document.getElementById("stat-expired").textContent = expired; document.getElementById("stat-devices").textContent = allSubs.length;
+        }
+        function updatePagination() { document.getElementById("page-info").textContent = `إظهار ${filteredSubs.length} من إجمالي ${allSubs.length} كود`; }
+        function toggleSelectAll(checked) { document.querySelectorAll(".row-select").forEach(cb => cb.checked = checked); }
+
+        async function loadSubs(silent = false) {
+            if (isRefreshing) return; isRefreshing = true;
+            const ind = document.getElementById("refresh-indicator"); if (ind) ind.style.transform = "rotate(180deg)";
+            try {
+                const res = await fetch(API); if (!res.ok) throw new Error("فشل الاتصال");
+                const data = await res.json(); const newHash = hashData(data);
+                if (newHash !== lastDataHash || !silent) { lastDataHash = newHash; allSubs = data; applyFilters(); }
+            } catch (err) { if (!silent) alert("تعذر تحميل البيانات: " + err.message); }
+            finally { isRefreshing = false; setTimeout(() => { if (ind) ind.style.transform = "none"; }, 500); }
+        }
+
+        function editSub(s) {
+            openModal(); document.getElementById("modal-title").textContent = "تعديل الكود: " + s.code;
+            document.getElementById("sub-code-hidden").value = s.code; document.getElementById("code").value = s.code;
+            document.getElementById("user_fullname").value = s.user_fullname || ""; document.getElementById("bound_ip").value = s.bound_ip || "";
+            document.getElementById("is_active").value = s.is_active ? "true" : "false"; document.getElementById("notes").value = s.notes || "";
+            document.getElementById("plan_select").value = inferPlanKey(s);
+            const start = s.created_at ? new Date(s.created_at) : new Date(); document.getElementById("start_date").value = start.toISOString().slice(0, 10); recalcExpiry();
+            if (s.bound_user_id) { selectUser({ bound_user_id: s.bound_user_id, bound_ip: s.bound_ip, public_ip: s.public_ip, device_model: s.device_model, os_version: s.os_version, user_fullname: s.user_fullname }); } else { clearUser(); }
+        }
+
+        async function deleteSub(code) { if (!confirm(`هل أنت متأكد من حذف الكود "${code}"؟`)) return; const res = await safeFetch(`${API}/${encodeURIComponent(code)}`, { method: "DELETE" }); if (res) loadSubs(false); }
+
+        document.getElementById("sub-form").addEventListener("submit", async (e) => {
+            e.preventDefault(); const originalCode = document.getElementById("sub-code-hidden").value; const isEdit = !!originalCode;
+            const codeValue = document.getElementById("code").value.trim().toUpperCase(); if (!codeValue) return alert("❌ يرجى توليد كود أولاً");
+            const planKey = document.getElementById("plan_select").value; const plan = PLANS[planKey];
+            const body = {
+                code: codeValue, plan_label: plan.label, is_subscribed: true, is_active: document.getElementById("is_active").value === "true", is_trial: false, is_lifetime: false, duration_minutes: plan.minutes,
+                bound_user_id: document.getElementById("bound_user_id").value || null, bound_ip: document.getElementById("bound_ip").value.trim() || null, user_fullname: document.getElementById("user_fullname").value.trim() || null,
+                expires_at: document.getElementById("expires_at").value ? parseInt(document.getElementById("expires_at").value, 10) : null, notes: document.getElementById("notes").value.trim(),
+            };
+            const method = isEdit ? "PUT" : "POST"; const url = isEdit ? `${API}/${encodeURIComponent(originalCode)}` : API;
+            const result = await safeFetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+            if (result) { closeModal(); loadSubs(false); }
+        });
+    </script>
+</body>
+</html>
