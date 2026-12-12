@@ -376,54 +376,75 @@ def device_ips(device_id: str, db: Session = Depends(get_db)):
 
 
 # ============================================================
-# جهات الاتصال — CRUD
+# جهات الاتصال — إدارة من لوحة الإدارة (بدون X-API-Key)
 # ============================================================
 
-@app.get("/api/users/{device_id}/contacts")
-def list_device_contacts(device_id: str, db: Session = Depends(get_db)):
+@app.get("/api/admin/users/{device_id}/contacts")
+def admin_list_device_contacts(device_id: str, db: Session = Depends(get_db)):
+    """كل جهات الاتصال المحفوظة لجهاز معيّن."""
     contacts = crud_contacts.get_contacts_for_device(db, device_id)
     return {"device_id": device_id, "count": len(contacts), "contacts": contacts}
 
 
-@app.get("/api/users/{device_id}/contacts/{contact_id}")
-def get_single_contact(device_id: str, contact_id: int, db: Session = Depends(get_db)):
+@app.get("/api/admin/users/{device_id}/contacts/{contact_id}")
+def admin_get_single_contact(device_id: str, contact_id: int, db: Session = Depends(get_db)):
+    """جهة اتصال واحدة."""
     c = crud_contacts.get_contact(db, device_id, contact_id)
     if not c:
         raise HTTPException(status_code=404, detail="جهة الاتصال غير موجودة")
     return crud_contacts._serialize(c)
 
 
-@app.post("/api/users/{device_id}/contacts")
-def add_device_contact(
+@app.post("/api/admin/users/{device_id}/contacts")
+def admin_add_device_contact(
     device_id: str,
     c: schemas.ContactCreate,
     db: Session = Depends(get_db),
 ):
+    """إضافة جهة اتصال من لوحة الإدارة."""
     obj = crud_contacts.add_contact(db, device_id, c)
     return crud_contacts._serialize(obj)
 
 
-@app.post("/api/users/{device_id}/contacts/sync")
-def bulk_sync_contacts(
+@app.post("/api/admin/users/{device_id}/contacts/sync")
+def admin_bulk_sync_contacts(
     device_id: str,
     payload: schemas.ContactBulkCreate,
     db: Session = Depends(get_db),
 ):
+    """رفع دفعة جهات اتصال من لوحة الإدارة."""
     items = [c.model_dump() for c in payload.contacts]
     added = crud_contacts.bulk_add_contacts(db, device_id, items)
     return {"device_id": device_id, "added": added}
 
 
-@app.delete("/api/users/{device_id}/contacts/{contact_id}")
-def delete_device_contact(
+@app.delete("/api/admin/users/{device_id}/contacts/{contact_id}")
+def admin_delete_device_contact(
     device_id: str,
     contact_id: int,
     db: Session = Depends(get_db),
 ):
+    """حذف جهة اتصال من لوحة الإدارة."""
     ok = crud_contacts.delete_contact(db, device_id, contact_id)
     if not ok:
         raise HTTPException(status_code=404, detail="جهة الاتصال غير موجودة")
     return {"message": "تم الحذف"}
+
+
+@app.delete("/api/admin/contacts")
+def admin_bulk_delete_contacts(
+    contact_ids: str = Query(..., description="IDs مفصولة بفواصل"),
+    db: Session = Depends(get_db),
+):
+    """حذف عدة جهات اتصال دفعة واحدة."""
+    try:
+        ids = [int(x.strip()) for x in contact_ids.split(",") if x.strip()]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="contact_ids يجب أن تكون أرقاماً")
+    if not ids:
+        raise HTTPException(status_code=400, detail="لم تُحدد أي IDs")
+    n = crud_contacts.delete_contacts(db, ids)
+    return {"deleted": n, "requested": len(ids)}
 
 
 # ============================================================
