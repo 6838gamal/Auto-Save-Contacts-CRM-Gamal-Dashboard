@@ -12,7 +12,7 @@ import string
 import io
 import csv
 
-from . import schemas, crud, crud_contacts
+from . import schemas, crud
 from .database import get_db, init_db, check_db_connection
 from .routers import mobile_api
 
@@ -86,18 +86,16 @@ def index(request: Request):
 
 
 # ============================================================
-# API Endpoints — الاشتراكات
+# API — الاشتراكات
 # ============================================================
 
 @app.get("/api/subscriptions", response_model=List[schemas.SubscriptionResponse])
 def list_subscriptions(skip: int = 0, limit: int = 1000, db: Session = Depends(get_db)):
-    """قائمة كل الاشتراكات مع كل الأعمدة + آخر جهاز مستخدم."""
     return crud.get_subscriptions_full(db, skip=skip, limit=limit)
 
 
 @app.get("/api/subscriptions/check-code/{code}")
 def check_code_exists(code: str, db: Session = Depends(get_db)):
-    """يتحقق من وجود كود دون إرجاع 404."""
     exists = crud.get_subscription(db, code) is not None
     return {"code": code.strip().upper(), "exists": exists}
 
@@ -107,6 +105,14 @@ def get_subscription_by_user(user_id: str, db: Session = Depends(get_db)):
     sub = crud.get_subscription_by_user(db, user_id)
     if not sub:
         raise HTTPException(status_code=404, detail="لا يوجد اشتراك نشط لهذا المستخدم")
+    return sub
+
+
+@app.get("/api/subscriptions/by-account/{account_id}", response_model=schemas.SubscriptionResponse)
+def get_subscription_by_account(account_id: str, db: Session = Depends(get_db)):
+    sub = crud.get_subscription_by_account(db, account_id)
+    if not sub:
+        raise HTTPException(status_code=404, detail=f"لا يوجد اشتراك مرتبط بالحساب '{account_id}'")
     return sub
 
 
@@ -131,7 +137,6 @@ def create_subscription(sub: schemas.SubscriptionCreate, db: Session = Depends(g
 
 @app.put("/api/subscriptions/{code}", response_model=schemas.SubscriptionResponse)
 def update_subscription(code: str, sub: schemas.SubscriptionUpdate, db: Session = Depends(get_db)):
-    """تحديث جزئي — يستخدم exclude_unset في crud."""
     updated = crud.update_subscription(db, code, sub)
     if not updated:
         raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
@@ -151,7 +156,6 @@ def delete_subscription(code: str, db: Session = Depends(get_db)):
 # ============================================================
 
 def _generate_unique_code(db: Session, max_attempts: int = 20) -> str:
-    """يولّد كوداً فريداً بصيغة XXXX-XXXX-XXXX."""
     alphabet = string.ascii_uppercase.replace("I", "").replace("O", "") + "23456789"
     for _ in range(max_attempts):
         code = "-".join(
@@ -164,7 +168,6 @@ def _generate_unique_code(db: Session, max_attempts: int = 20) -> str:
 
 @app.post("/api/subscriptions/{code}/regenerate", response_model=schemas.SubscriptionResponse)
 def regenerate_subscription_code(code: str, db: Session = Depends(get_db)):
-    """يولّد كوداً جديداً ويستبدل القديم في نفس السجل."""
     sub = crud.get_subscription(db, code)
     if not sub:
         raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
@@ -182,7 +185,6 @@ def regenerate_subscription_code(code: str, db: Session = Depends(get_db)):
 
 @app.patch("/api/subscriptions/{code}/toggle", response_model=schemas.SubscriptionResponse)
 def toggle_subscription(code: str, db: Session = Depends(get_db)):
-    """تبدّل is_active بين True/False."""
     sub = crud.get_subscription(db, code)
     if not sub:
         raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
@@ -193,15 +195,11 @@ def toggle_subscription(code: str, db: Session = Depends(get_db)):
 
 
 # ============================================================
-# ✨ تحديث الاسم الرباعي
+# تحديث الاسم الرباعي
 # ============================================================
 
 @app.patch("/api/subscriptions/{code}/fullname")
 def update_user_fullname(code: str, payload: dict, db: Session = Depends(get_db)):
-    """
-    تحديث الاسم الرباعي للمستخدم المرتبط بالكود.
-    Body: {"full_name": "محمد أحمد علي محمود"}
-    """
     full_name = (payload.get("full_name") or "").strip()
     if not full_name:
         raise HTTPException(status_code=400, detail="الاسم الرباعي مطلوب")
@@ -219,7 +217,7 @@ def update_user_fullname(code: str, payload: dict, db: Session = Depends(get_db)
 
 
 # ============================================================
-# سجلات استخدام الكود
+# سجلات استخدام الكود / الحساب
 # ============================================================
 
 @app.get("/api/subscriptions/{code}/usage-logs")
@@ -229,40 +227,129 @@ def get_usage_logs(code: str, limit: int = 50, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
     return {
         "code": code.strip().upper(),
+        "account_id": sub.account_id,
+        "current_user_id": sub.current_user_id,
         "bound_user_id": sub.bound_user_id,
-        "logs": crud.get_usage_logs(db, code, limit=limit),
+        "logs": crud.get_usage_logs(db, code=code, limit=limit),
+    }
+
+
+@app.get("/api/subscriptions/by-account/{account_id}/usage-logs")
+def get_account_usage_logs(account_id: str, limit: int = 100, db: Session = Depends(get_db)):
+    return {
+        "account_id": account_id.strip().lower(),
+        "logs": crud.get_usage_logs(db, account_id=account_id, limit=limit),
     }
 
 
 # ============================================================
-# ✨ الأجهزة — مع إزالة التكرار
+# ✨ الاستعادة (Restore)
+# ============================================================
+
+@app.post("/api/subscriptions/restore", response_model=schemas.RestoreResponse)
+def restore_subscription(payload: schemas.RestoreRequest, db: Session = Depends(get_db)):
+    """
+    استعادة الحساب برمز الاستعادة:
+    - غير موجود → not_found
+    - مطابق → already_active (لا حاجة للاستعادة)
+    - مختلف → restored + ACCOUNT_SUSPENDED + رسالة واتساب جاهزة
+    """
+    result = crud.restore_by_secret(
+        db=db,
+        recovery_secret=payload.recovery_secret,
+        current_user_id=payload.current_user_id,
+        android_id=payload.android_id,
+        install_uuid=payload.install_uuid,
+        device_model=payload.device_model,
+        os_version=payload.os_version,
+        network_type=payload.network_type,
+        local_ip=payload.local_ip,
+        public_ip=payload.public_ip,
+    )
+    if result["status"] == "not_found":
+        raise HTTPException(status_code=404, detail=result["message"])
+    return result
+
+
+@app.post("/api/subscriptions/{account_id}/reactivate", response_model=schemas.SubscriptionResponse)
+def reactivate_subscription(account_id: str, db: Session = Depends(get_db)):
+    """إعادة تفعيل الحساب يدوياً بعد المراجعة."""
+    sub = crud.reactivate_account(db, account_id)
+    if not sub:
+        raise HTTPException(status_code=404, detail=f"لا يوجد اشتراك مرتبط بالحساب '{account_id}'")
+    return sub
+
+
+@app.post("/api/subscriptions/{account_id}/suspend", response_model=schemas.SubscriptionResponse)
+def suspend_subscription(account_id: str, db: Session = Depends(get_db)):
+    """إيقاف الحساب يدوياً."""
+    sub = crud.get_subscription_by_account(db, account_id)
+    if not sub:
+        raise HTTPException(status_code=404, detail=f"لا يوجد اشتراك مرتبط بالحساب '{account_id}'")
+    sub.account_status = "suspended"
+    db.commit()
+    db.refresh(sub)
+    crud.log_event(
+        db=db, event_type="ACCOUNT_SUSPENDED", result="blocked",
+        message="إيقاف يدوي من لوحة الإدارة",
+        account_id=sub.account_id, code=sub.code,
+        used_by_user_id=sub.current_user_id,
+    )
+    return sub
+
+
+# ============================================================
+# ✨ التحقق الموحّد من الصلاحية
+# ============================================================
+
+@app.post("/api/subscriptions/check", response_model=schemas.SubscriptionCheckResponse)
+def check_subscription(payload: schemas.SubscriptionCheckRequest, db: Session = Depends(get_db)):
+    """التحقق من صلاحية الاشتراك للمعرف الحالي."""
+    active = crud.is_subscription_active(db, payload.current_user_id)
+    sub = None
+    if payload.account_id:
+        sub = crud.get_subscription_by_account(db, payload.account_id)
+    if not sub:
+        sub = crud.get_subscription_by_current_user(db, payload.current_user_id)
+    return schemas.SubscriptionCheckResponse(
+        is_active=active,
+        account_status=(sub.account_status if sub else "unknown"),
+        remaining_minutes=(sub.remaining_minutes if sub else None),
+        subscription_expires_at=(
+            (sub.subscription_expires_at or sub.expires_at) if sub else None
+        ),
+        message=("الاشتراك فعّال" if active else "الاشتراك غير فعّال"),
+    )
+
+
+# ============================================================
+# الأجهزة
 # ============================================================
 
 def _dedupe_devices(rows: list) -> list:
-    """
-    إزالة التكرار: سجل واحد لكل bound_user_id (الأحدث last_seen).
-    إذا لم يوجد bound_user_id، يستخدم install_uuid كمفتاح.
-    """
+    """إزالة التكرار: سجل واحد لكل current_user_id (الأحدث)."""
     seen = {}
     for u in rows:
-        key = str(u.get("bound_user_id") or u.get("install_uuid") or "").strip()
+        key = str(
+            u.get("current_user_id")
+            or u.get("bound_user_id")
+            or u.get("install_uuid")
+            or ""
+        ).strip()
         if not key:
             continue
         prev = seen.get(key)
         if not prev:
             seen[key] = u
         else:
-            # دمج: احتفظ بالأحدث last_seen واملأ الحقول الفارغة
             merged = {**prev}
             for k, v in u.items():
                 if v not in (None, "", 0) or merged.get(k) in (None, "", 0):
                     merged[k] = v
-            # الأحدث last_seen
             prev_ls = prev.get("last_seen") or ""
             new_ls = u.get("last_seen") or ""
             if new_ls > prev_ls:
                 merged["last_seen"] = new_ls
-            # الاسم الرباعي: خذ أحدث قيمة غير فارغة
             if u.get("user_fullname"):
                 merged["user_fullname"] = u["user_fullname"]
             seen[key] = merged
@@ -273,13 +360,9 @@ def _dedupe_devices(rows: list) -> list:
 def list_devices(
     skip: int = 0,
     limit: int = 500,
-    q: str = Query(None, description="بحث بالمعرف/IP/اسم الجهاز/الموديل/UUID"),
+    q: str = Query(None, description="بحث بالمعرف/الحساب/الاسم/IP/الموديل/UUID"),
     db: Session = Depends(get_db),
 ):
-    """
-    قائمة الأجهزة/المستخدمين مع إزالة التكرار.
-    سجل واحد لكل bound_user_id (الأحدث last_seen).
-    """
     fetch_limit = (skip + limit) * 3
     if q:
         raw = crud.search_devices(db, q, limit=fetch_limit)
@@ -300,76 +383,27 @@ def device_details(device_id: str, db: Session = Depends(get_db)):
 
 @app.get("/api/users/{device_id}/ips")
 def device_ips(device_id: str, db: Session = Depends(get_db)):
-    """كل عناوين IP المرتبطة بجهاز معيّن."""
     return {"device_id": device_id, "ips": crud.get_ips_for_device(db, device_id)}
 
 
 # ============================================================
-# ✨ جهات الاتصال
-# ============================================================
-
-@app.get("/api/users/{device_id}/contacts")
-def list_device_contacts(device_id: str, db: Session = Depends(get_db)):
-    """كل جهات الاتصال المحفوظة لجهاز معيّن."""
-    contacts = crud_contacts.get_contacts_for_device(db, device_id)
-    return {"device_id": device_id, "count": len(contacts), "contacts": contacts}
-
-
-@app.get("/api/users/{device_id}/contacts/{contact_id}")
-def get_single_contact(device_id: str, contact_id: int, db: Session = Depends(get_db)):
-    """جهة اتصال واحدة."""
-    c = crud_contacts.get_contact(db, device_id, contact_id)
-    if not c:
-        raise HTTPException(status_code=404, detail="جهة الاتصال غير موجودة")
-    return crud_contacts._serialize(c)
-
-
-@app.post("/api/users/{device_id}/contacts")
-def add_device_contact(
-    device_id: str,
-    c: schemas.ContactCreate,
-    db: Session = Depends(get_db),
-):
-    """إضافة جهة اتصال واحدة."""
-    obj = crud_contacts.add_contact(db, device_id, c)
-    return crud_contacts._serialize(obj)
-
-
-@app.post("/api/users/{device_id}/contacts/sync")
-def bulk_sync_contacts(
-    device_id: str,
-    payload: schemas.ContactBulkCreate,
-    db: Session = Depends(get_db),
-):
-    """رفع دفعة جهات اتصال من التطبيق المحمول."""
-    items = [c.model_dump() for c in payload.contacts]
-    added = crud_contacts.bulk_add_contacts(db, device_id, items)
-    return {"device_id": device_id, "added": added}
-
-
-@app.delete("/api/users/{device_id}/contacts/{contact_id}")
-def delete_device_contact(
-    device_id: str,
-    contact_id: int,
-    db: Session = Depends(get_db),
-):
-    """حذف جهة اتصال."""
-    ok = crud_contacts.delete_contact(db, device_id, contact_id)
-    if not ok:
-        raise HTTPException(status_code=404, detail="جهة الاتصال غير موجودة")
-    return {"message": "تم الحذف"}
-
-
-# ============================================================
-# ✨ التصدير — CSV / XLSX
+# التصدير — CSV / XLSX (الاشتراكات فقط)
 # ============================================================
 
 _EXPORT_COLUMNS = [
     ("code", "الكود"),
     ("plan_label", "الخطة"),
-    ("bound_user_id", "الجهاز المرتبط"),
+    ("account_id", "الحساب"),
+    ("account_type", "نوع الحساب"),
     ("user_fullname", "الاسم الرباعي"),
-    ("last_used_user_id", "آخر جهاز"),
+    ("current_user_id", "المعرف الحالي"),
+    ("bound_user_id", "المعرف الأصلي"),
+    ("account_status", "حالة الحساب"),
+    ("restore_count", "عدد الاستعادات"),
+    ("last_restored_at", "آخر استعادة"),
+    ("subscription_started_at", "بدء الاشتراك"),
+    ("subscription_expires_at", "انتهاء الاشتراك"),
+    ("remaining_minutes", "المتبقي (دقيقة)"),
     ("device_model", "الموديل"),
     ("os_version", "نظام التشغيل"),
     ("public_ip", "IP عام"),
@@ -382,13 +416,12 @@ _EXPORT_COLUMNS = [
     ("last_seen", "آخر ظهور"),
     ("install_uuid", "UUID"),
     ("app_version", "إصدار التطبيق"),
-    ("expires_at", "الانتهاء"),
+    ("expires_at", "الانتهاء (قديم)"),
     ("is_active", "الحالة"),
 ]
 
 
 def _build_export_rows(db: Session, codes: Optional[str] = None):
-    """يبني قائمة صفوف للتصدير (الكل أو محددة)."""
     if codes:
         code_list = [c.strip().upper() for c in codes.split(",") if c.strip()]
         subs = [crud.get_subscription(db, c) for c in code_list]
@@ -396,9 +429,17 @@ def _build_export_rows(db: Session, codes: Optional[str] = None):
         return [{
             "code": s.code,
             "plan_label": s.plan_label,
-            "bound_user_id": s.bound_user_id,
+            "account_id": s.account_id,
+            "account_type": s.account_type,
             "user_fullname": s.user_fullname,
-            "last_used_user_id": crud.get_last_used_user_id(db, s.code),
+            "current_user_id": s.current_user_id,
+            "bound_user_id": s.bound_user_id,
+            "account_status": s.account_status,
+            "restore_count": s.restore_count,
+            "last_restored_at": s.last_restored_at,
+            "subscription_started_at": s.subscription_started_at,
+            "subscription_expires_at": s.subscription_expires_at,
+            "remaining_minutes": s.remaining_minutes,
             "device_model": s.device_model,
             "os_version": s.os_version,
             "public_ip": s.public_ip,
@@ -419,18 +460,15 @@ def _build_export_rows(db: Session, codes: Optional[str] = None):
 
 @app.get("/api/export/subscriptions")
 def export_subscriptions(
-    format: str = Query("csv", regex="^(csv|xlsx)$"),
+    format: str = Query("csv", pattern="^(csv|xlsx)$"),
     codes: str = Query(None, description="أكواد مفصولة بفواصل (فارغ = الكل)"),
     db: Session = Depends(get_db),
 ):
-    """
-    تصدير الاشتراكات (الكل أو محددة) بصيغة CSV أو XLSX.
-    """
     rows = _build_export_rows(db, codes)
 
     if format == "csv":
         buf = io.StringIO()
-        buf.write("\uFEFF")  # BOM للعربية
+        buf.write("\uFEFF")
         writer = csv.writer(buf)
         writer.writerow([label for _, label in _EXPORT_COLUMNS])
         for r in rows:
@@ -465,84 +503,12 @@ def export_subscriptions(
         )
 
 
-_CONTACT_COLUMNS = [
-    ("name", "الاسم"),
-    ("phone", "الهاتف"),
-    ("email", "البريد"),
-    ("notes", "ملاحظات"),
-    ("saved_at", "تاريخ الحفظ"),
-]
-
-
-@app.get("/api/export/contacts/{device_id}")
-def export_contacts(
-    device_id: str,
-    format: str = Query("csv", regex="^(csv|xlsx)$"),
-    contact_id: int = Query(None, description="فارغ = كل جهات الجهاز"),
-    db: Session = Depends(get_db),
-):
-    """
-    تصدير جهات اتصال جهاز:
-    - جهة واحدة (contact_id محدد)
-    - كل جهات الجهاز (contact_id فارغ)
-    """
-    if contact_id:
-        c = crud_contacts.get_contact(db, device_id, contact_id)
-        contacts = [crud_contacts._serialize(c)] if c else []
-    else:
-        contacts = crud_contacts.get_contacts_for_device(db, device_id)
-
-    if not contacts:
-        raise HTTPException(status_code=404, detail="لا توجد جهات اتصال للتصدير")
-
-    if format == "csv":
-        buf = io.StringIO()
-        buf.write("\uFEFF")
-        writer = csv.writer(buf)
-        writer.writerow([label for _, label in _CONTACT_COLUMNS])
-        for c in contacts:
-            writer.writerow([c.get(k, "") for k, _ in _CONTACT_COLUMNS])
-        buf.seek(0)
-        return StreamingResponse(
-            iter([buf.getvalue()]),
-            media_type="text/csv; charset=utf-8",
-            headers={
-                "Content-Disposition": f'attachment; filename="contacts_{device_id}.csv"'
-            },
-        )
-    else:
-        try:
-            from openpyxl import Workbook
-        except ImportError:
-            raise HTTPException(
-                status_code=500,
-                detail="openpyxl غير مثبّت. نفّذ: pip install openpyxl",
-            )
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Contacts"
-        ws.append([label for _, label in _CONTACT_COLUMNS])
-        for c in contacts:
-            ws.append([c.get(k, "") for k, _ in _CONTACT_COLUMNS])
-        out = io.BytesIO()
-        wb.save(out)
-        out.seek(0)
-        return StreamingResponse(
-            out,
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={
-                "Content-Disposition": f'attachment; filename="contacts_{device_id}.xlsx"'
-            },
-        )
-
-
 # ============================================================
 # إحصاءات
 # ============================================================
 
 @app.get("/api/stats")
 def stats(db: Session = Depends(get_db)):
-    """إحصاءات سريعة للوحة."""
     total = db.query(crud.models.Subscription).count()
     active = (
         db.query(crud.models.Subscription)
@@ -557,6 +523,21 @@ def stats(db: Session = Depends(get_db)):
         )
         .count()
     )
+    suspended = (
+        db.query(crud.models.Subscription)
+        .filter(crud.models.Subscription.account_status == "suspended")
+        .count()
+    )
+    expired = (
+        db.query(crud.models.Subscription)
+        .filter(crud.models.Subscription.account_status == "expired")
+        .count()
+    )
+    restored = (
+        db.query(crud.models.Subscription)
+        .filter(crud.models.Subscription.restore_count > 0)
+        .count()
+    )
     devices = (
         db.query(crud.models.Subscription)
         .filter(crud.models.Subscription.install_uuid.isnot(None))
@@ -566,5 +547,8 @@ def stats(db: Session = Depends(get_db)):
         "total_subscriptions": total,
         "active_subscriptions": active,
         "bound_subscriptions": bound,
+        "suspended_accounts": suspended,
+        "expired_accounts": expired,
+        "restored_accounts": restored,
         "registered_devices": devices,
     }
