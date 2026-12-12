@@ -12,7 +12,7 @@ from .database import Base
 class Subscription(Base):
     __tablename__ = "subscription_codes"
 
-    # ===== الهوية الأساسية للكود =====
+    # ===== هوية الكود =====
     code = Column(String, primary_key=True, index=True)
     plan_label = Column(String, nullable=False, server_default="اشتراك مفعل")
 
@@ -25,22 +25,19 @@ class Subscription(Base):
     max_contacts = Column(Integer, nullable=True)
     used_contacts = Column(Integer, nullable=False, server_default=text("0"))
 
-    # ===== ربط الكود بالحساب (المرجع الثابت) =====
-    # account_id = الإيميل/الهاتف المُطبّع — لا يتغيّر أبداً
+    # ===== الحساب (المرجع الثابت) =====
     account_id = Column(String(190), nullable=True, index=True)
     account_type = Column(String(16), nullable=True)  # email | phone | pending
-    recovery_secret_hash = Column(String(128), nullable=True)  # SHA-256(secret + salt)
+    recovery_secret_hash = Column(String(128), nullable=True)
     user_fullname = Column(String(120), nullable=True, index=True)
 
     # ===== المعرفات المرتبطة بالجهاز =====
-    bound_user_id = Column(String, nullable=True, index=True)      # المعرف الأصلي عند التفعيل
-    current_user_id = Column(String, nullable=True, index=True)    # المعرف الحالي (يتغيّر عند الاستعادة)
-    bound_ip = Column(String, nullable=True)                       # للتدقيق فقط — لا يُستخدم للرفض
+    bound_user_id = Column(String, nullable=True, index=True)
+    current_user_id = Column(String, nullable=True, index=True)
+    bound_ip = Column(String, nullable=True)
 
     # ===== حالة الحساب والاستعادة =====
-    account_status = Column(
-        String(16), nullable=False, server_default="active"
-    )  # active | suspended | expired
+    account_status = Column(String(16), nullable=False, server_default="active")
     suspended_at = Column(BigInteger, nullable=True)
     restore_requested_at = Column(BigInteger, nullable=True)
     last_restored_at = Column(BigInteger, nullable=True)
@@ -50,7 +47,6 @@ class Subscription(Base):
     subscription_started_at = Column(BigInteger, nullable=True)
     subscription_expires_at = Column(BigInteger, nullable=True)
     remaining_minutes = Column(BigInteger, nullable=True)
-    # الحقول القديمة تبقى للتوافق
     activated_at = Column(BigInteger, nullable=True)
     expires_at = Column(BigInteger, nullable=True)
 
@@ -77,13 +73,10 @@ class Subscription(Base):
 
     first_seen = Column(DateTime(timezone=True), nullable=True, server_default=text("NOW()"))
     last_seen = Column(DateTime(timezone=True), nullable=True, server_default=text("NOW()"))
-
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
     updated_at = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=text("NOW()"),
-        onupdate=datetime.utcnow,
+        DateTime(timezone=True), nullable=False,
+        server_default=text("NOW()"), onupdate=datetime.utcnow,
     )
 
     __table_args__ = (
@@ -93,53 +86,62 @@ class Subscription(Base):
 
 
 # ═══════════════════════════════════════════════════════════
-#  سجل الأحداث — سجل الاستخدام الكامل (بدون جدول جديد)
+#  سجل الأحداث (بدون جدول جديد)
 # ═══════════════════════════════════════════════════════════
 class CodeUsageLog(Base):
     __tablename__ = "code_usage_logs"
 
     id = Column(Integer, primary_key=True, autoincrement=True, index=True)
     code = Column(
-        String,
-        ForeignKey("subscription_codes.code", ondelete="CASCADE"),
-        index=True,
-        nullable=True,  # قد يكون null لأحداث لا تخص كوداً (مثل CLOCK_TAMPERING)
+        String, ForeignKey("subscription_codes.code", ondelete="CASCADE"),
+        index=True, nullable=True,
     )
-
-    # ===== الربط بالحساب (المرجع الثابت) =====
     account_id = Column(String(190), nullable=True, index=True)
 
-    # ===== نوع الحدث ونتيجته =====
-    # event_type: CODE_ACTIVATED | CODE_ACTIVATION_FAILED | ACCOUNT_CREATED |
-    #             RESTORE_ATTEMPT | RESTORE_SUCCESS | RESTORE_FAILED | RESTORE_ALREADY_ACTIVE |
-    #             ACCOUNT_SUSPENDED | ACCOUNT_REACTIVATED | SUBSCRIPTION_EXPIRED |
-    #             CLOCK_TAMPERING | NETWORK_CHANGED | SUBSCRIPTION_CHECK
     event_type = Column(String(48), nullable=True, index=True)
-    result = Column(String(16), nullable=True, index=True)  # success | failed | blocked | info
+    result = Column(String(16), nullable=True, index=True)
 
-    used_by_user_id = Column(String, index=True, nullable=True)  # المعرف وقت الحدث
+    used_by_user_id = Column(String, index=True, nullable=True)
     used_ip = Column(String, nullable=True)
     device_model = Column(String, nullable=True)
     network_type = Column(String, nullable=True)
 
-    # ===== لقطة زمنية وقت الحدث =====
     duration_minutes = Column(BigInteger, nullable=True)
     remaining_minutes = Column(BigInteger, nullable=True)
     expires_at = Column(BigInteger, nullable=True)
 
-    # ===== تفاصيل مرنة =====
     message = Column(Text, nullable=True)
     metadata_json = Column(Text, nullable=True)
 
-    used_at = Column(
-        DateTime(timezone=True),
-        default=datetime.utcnow,
-        nullable=False,
-        index=True,
-    )
+    used_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False, index=True)
 
     __table_args__ = (
         Index("ix_usage_code_id", "code", "id"),
         Index("ix_usage_account_time", "account_id", "used_at"),
         Index("ix_usage_type_time", "event_type", "used_at"),
+    )
+
+
+# ═══════════════════════════════════════════════════════════
+#  جهات الاتصال — لإعادة دعم التصدير
+# ═══════════════════════════════════════════════════════════
+class Contact(Base):
+    __tablename__ = "contacts"
+
+    id = Column(Integer, primary_key=True, autoincrement=True, index=True)
+    device_id = Column(String, index=True, nullable=False)  # يقابل current_user_id/bound_user_id
+    account_id = Column(String(190), nullable=True, index=True)
+
+    name = Column(String(120), nullable=True)
+    phone = Column(String(40), nullable=True, index=True)
+    email = Column(String(120), nullable=True)
+    notes = Column(Text, nullable=True)
+    extra_json = Column(Text, nullable=True)
+
+    saved_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
+    __table_args__ = (
+        Index("ix_contacts_device_saved", "device_id", "saved_at"),
+        Index("ix_contacts_account_saved", "account_id", "saved_at"),
     )
