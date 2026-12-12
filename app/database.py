@@ -36,11 +36,11 @@ Base = declarative_base()
 
 
 # ═══════════════════════════════════════════════════════════
-#  أعمدة الجهاز — تُضاف تلقائياً عند بدء السيرفر
+#  أعمدة الجهاز والاشتراك — تُضاف تلقائياً عند بدء السيرفر
 # ═══════════════════════════════════════════════════════════
 
-_DEVICE_COLUMN_MIGRATIONS = [
-    # أعمدة الجهاز
+_SUBSCRIPTION_COLUMN_MIGRATIONS = [
+    # ===== أعمدة الجهاز (موجودة سابقاً) =====
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS device_id TEXT DEFAULT ''",
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS android_id TEXT",
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS install_uuid TEXT",
@@ -57,80 +57,191 @@ _DEVICE_COLUMN_MIGRATIONS = [
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS app_version TEXT DEFAULT '1.0'",
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS first_seen TIMESTAMPTZ DEFAULT NOW()",
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS last_seen TIMESTAMPTZ DEFAULT NOW()",
-    # فهارس
+
+    # ===== الاسم الرباعي =====
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS user_fullname VARCHAR(120)",
+
+    # ===== أعمدة الحساب (المرجع الثابت للاستعادة) =====
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS account_id VARCHAR(190)",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS account_type VARCHAR(16)",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS recovery_secret_hash VARCHAR(128)",
+
+    # ===== المعرف الحالي (يتغيّر عند الاستعادة) =====
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS current_user_id TEXT",
+
+    # ===== حالة الحساب والاستعادة =====
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS account_status VARCHAR(16) DEFAULT 'active'",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS suspended_at BIGINT",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS restore_requested_at BIGINT",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS last_restored_at BIGINT",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS restore_count INT DEFAULT 0",
+
+    # ===== ملخّص الزمن =====
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS subscription_started_at BIGINT",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS subscription_expires_at BIGINT",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS remaining_minutes BIGINT",
+
+    # ===== فهارس =====
     "CREATE INDEX IF NOT EXISTS idx_sub_codes_install_uuid ON subscription_codes(install_uuid)",
     "CREATE INDEX IF NOT EXISTS idx_sub_codes_user_id ON subscription_codes(bound_user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_sub_codes_current_user_id ON subscription_codes(current_user_id)",
     "CREATE INDEX IF NOT EXISTS idx_sub_codes_public_ip ON subscription_codes(public_ip)",
     "CREATE INDEX IF NOT EXISTS idx_sub_codes_last_seen ON subscription_codes(last_seen DESC)",
-]
-
-
-# ═══════════════════════════════════════════════════════════
-#  ✨✨ جديد: أعمدة وجداول الميزات الجديدة
-# ═══════════════════════════════════════════════════════════
-
-_FEATURE_MIGRATIONS = [
-    # 1) الاسم الرباعي في subscription_codes
-    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS user_fullname VARCHAR(120)",
+    "CREATE INDEX IF NOT EXISTS idx_sub_codes_account_id ON subscription_codes(account_id)",
+    "CREATE INDEX IF NOT EXISTS idx_sub_codes_recovery_hash ON subscription_codes(recovery_secret_hash)",
     "CREATE INDEX IF NOT EXISTS ix_sub_fullname ON subscription_codes(user_fullname) WHERE user_fullname IS NOT NULL",
-
-    # 2) جدول جهات الاتصال
-    """
-    CREATE TABLE IF NOT EXISTS contacts (
-        id SERIAL PRIMARY KEY,
-        device_id VARCHAR NOT NULL,
-        name VARCHAR(120),
-        phone VARCHAR(40),
-        email VARCHAR(120),
-        notes TEXT,
-        extra_json TEXT,
-        saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-    """,
-    "CREATE INDEX IF NOT EXISTS ix_contacts_device ON contacts(device_id)",
-    "CREATE INDEX IF NOT EXISTS ix_contacts_phone ON contacts(phone)",
-    "CREATE INDEX IF NOT EXISTS ix_contacts_device_saved ON contacts(device_id, saved_at DESC)",
+    "CREATE INDEX IF NOT EXISTS ix_sub_account_status ON subscription_codes(account_id, account_status)",
 ]
 
 
-def _ensure_device_columns() -> bool:
+# ═══════════════════════════════════════════════════════════
+#  توسيع code_usage_logs (سجل الأحداث)
+# ═══════════════════════════════════════════════════════════
+
+_USAGE_LOG_COLUMN_MIGRATIONS = [
+    # ===== أعمدة الحساب =====
+    "ALTER TABLE code_usage_logs ADD COLUMN IF NOT EXISTS account_id VARCHAR(190)",
+
+    # ===== نوع الحدث ونتيجته =====
+    "ALTER TABLE code_usage_logs ADD COLUMN IF NOT EXISTS event_type VARCHAR(48)",
+    "ALTER TABLE code_usage_logs ADD COLUMN IF NOT EXISTS result VARCHAR(16)",
+
+    # ===== تفاصيل الجهاز =====
+    "ALTER TABLE code_usage_logs ADD COLUMN IF NOT EXISTS device_model TEXT",
+    "ALTER TABLE code_usage_logs ADD COLUMN IF NOT EXISTS network_type TEXT",
+
+    # ===== لقطة زمنية =====
+    "ALTER TABLE code_usage_logs ADD COLUMN IF NOT EXISTS duration_minutes BIGINT",
+    "ALTER TABLE code_usage_logs ADD COLUMN IF NOT EXISTS remaining_minutes BIGINT",
+    "ALTER TABLE code_usage_logs ADD COLUMN IF NOT EXISTS expires_at BIGINT",
+
+    # ===== تفاصيل مرنة =====
+    "ALTER TABLE code_usage_logs ADD COLUMN IF NOT EXISTS message TEXT",
+    "ALTER TABLE code_usage_logs ADD COLUMN IF NOT EXISTS metadata_json TEXT",
+
+    # ===== فهارس =====
+    "CREATE INDEX IF NOT EXISTS idx_usage_account_time ON code_usage_logs(account_id, used_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_usage_type_time ON code_usage_logs(event_type, used_at DESC)",
+
+    # ===== اجعل code قابلاً لأن يكون NULL (لأحداث بلا كود) =====
+    "ALTER TABLE code_usage_logs ALTER COLUMN code DROP NOT NULL",
+]
+
+
+# ═══════════════════════════════════════════════════════════
+#  ترحيل بيانات قديمة إلى الأعمدة الجديدة (مرة واحدة)
+# ═══════════════════════════════════════════════════════════
+
+_DATA_BACKFILL_MIGRATIONS = [
+    # املأ current_user_id من bound_user_id إن كان فارغاً
     """
-    يضمن وجود أعمدة الجهاز في جدول subscription_codes.
-    آمن للتشغيل المتكرر (IF NOT EXISTS).
+    UPDATE subscription_codes
+    SET current_user_id = bound_user_id
+    WHERE current_user_id IS NULL AND bound_user_id IS NOT NULL
+    """,
+    # املأ account_id من bound_user_id إن كان فارغاً (مؤقتاً)
     """
+    UPDATE subscription_codes
+    SET account_id = bound_user_id
+    WHERE account_id IS NULL AND bound_user_id IS NOT NULL
+    """,
+    # املأ account_type = 'pending' لمن لا يملك حساباً حقيقياً
+    """
+    UPDATE subscription_codes
+    SET account_type = 'pending'
+    WHERE account_type IS NULL
+    """,
+    # املأ account_status = 'active' إن كان فارغاً (لأن default قد لا يُطبَّق على الصفوف القديمة)
+    """
+    UPDATE subscription_codes
+    SET account_status = 'active'
+    WHERE account_status IS NULL
+    """,
+    # املأ restore_count = 0 إن كان فارغاً
+    """
+    UPDATE subscription_codes
+    SET restore_count = 0
+    WHERE restore_count IS NULL
+    """,
+    # املأ expires_at إلى subscription_expires_at للتوافق
+    """
+    UPDATE subscription_codes
+    SET subscription_expires_at = expires_at
+    WHERE subscription_expires_at IS NULL AND expires_at IS NOT NULL
+    """,
+    # املأ activated_at إلى subscription_started_at للتوافق
+    """
+    UPDATE subscription_codes
+    SET subscription_started_at = activated_at
+    WHERE subscription_started_at IS NULL AND activated_at IS NOT NULL
+    """,
+]
+
+
+# ═══════════════════════════════════════════════════════════
+#  دوال التنفيذ
+# ═══════════════════════════════════════════════════════════
+
+def _ensure_subscription_columns() -> bool:
+    """أعمدة الاشتراك والجهاز والحساب + فهارسها."""
     if engine is None:
         return False
     try:
         with engine.connect() as conn:
-            for stmt in _DEVICE_COLUMN_MIGRATIONS:
+            for stmt in _SUBSCRIPTION_COLUMN_MIGRATIONS:
                 conn.execute(text(stmt))
             conn.commit()
-        logger.info("✅ تم التحقق من أعمدة الجهاز (device columns)")
+        logger.info("✅ تم التحقق من أعمدة الاشتراك والحساب (subscription_codes)")
         return True
     except Exception as e:
-        logger.error(f"❌ فشل إضافة أعمدة الجهاز: {e}")
+        logger.error(f"❌ فشل إضافة أعمدة subscription_codes: {e}")
         return False
 
 
-def _ensure_feature_columns() -> bool:
-    """
-    ✨ يضمن وجود أعمدة وجداول الميزات الجديدة:
-    - user_fullname (الاسم الرباعي)
-    - contacts (جهات الاتصال)
-    آمن للتشغيل المتكرر.
-    """
+def _ensure_usage_log_columns() -> bool:
+    """أعمدة سجل الأحداث (code_usage_logs)."""
     if engine is None:
         return False
     try:
         with engine.connect() as conn:
-            for stmt in _FEATURE_MIGRATIONS:
-                conn.execute(text(stmt))
+            # تحقق من وجود الجدول أولاً
+            exists = conn.execute(
+                text("SELECT to_regclass('code_usage_logs')")
+            ).scalar()
+            if not exists:
+                logger.warning("⚠️ جدول code_usage_logs غير موجود — تخطّي توسيعه")
+                return True
+
+            for stmt in _USAGE_LOG_COLUMN_MIGRATIONS:
+                try:
+                    conn.execute(text(stmt))
+                except Exception as inner:
+                    # بعض التغييرات (ALTER COLUMN) قد تفشل بأمان — نكمل
+                    logger.warning(f"⚠️ تخطّي: {inner}")
             conn.commit()
-        logger.info("✅ تم التحقق من أعمدة وجداول الميزات الجديدة (user_fullname, contacts)")
+        logger.info("✅ تم التحقق من أعمدة سجل الأحداث (code_usage_logs)")
         return True
     except Exception as e:
-        logger.error(f"❌ فشل إضافة أعمدة/جداول الميزات: {e}")
+        logger.error(f"❌ فشل إضافة أعمدة code_usage_logs: {e}")
+        return False
+
+
+def _backfill_data() -> bool:
+    """ترحيل البيانات القديمة إلى الأعمدة الجديدة (آمن للتكرار)."""
+    if engine is None:
+        return False
+    try:
+        with engine.connect() as conn:
+            for stmt in _DATA_BACKFILL_MIGRATIONS:
+                try:
+                    conn.execute(text(stmt))
+                except Exception as inner:
+                    logger.warning(f"⚠️ تخطّي backfill: {inner}")
+            conn.commit()
+        logger.info("✅ تم ترحيل البيانات القديمة إلى الأعمدة الجديدة")
+        return True
+    except Exception as e:
+        logger.error(f"❌ فشل ترحيل البيانات: {e}")
         return False
 
 
@@ -167,11 +278,14 @@ def init_db(max_retries: int = 10, delay: int = 3) -> bool:
                 Base.metadata.create_all(bind=engine)
                 logger.info("✅ تم الاتصال بقاعدة البيانات وإنشاء الجداول")
 
-                # أضف أعمدة الجهاز إن لم تكن موجودة
-                _ensure_device_columns()
+                # 1) أعمدة الاشتراك والحساب والجهاز
+                _ensure_subscription_columns()
 
-                # ✨ أضف أعمدة/جداول الميزات الجديدة
-                _ensure_feature_columns()
+                # 2) أعمدة سجل الأحداث
+                _ensure_usage_log_columns()
+
+                # 3) ترحيل البيانات القديمة
+                _backfill_data()
 
                 return True
             except Exception as e:
