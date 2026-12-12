@@ -19,6 +19,7 @@ Mobile API — نقاط النهاية التي يتصل بها تطبيق Andro
 """
 import os
 import uuid as _uuid
+import hashlib
 from typing import Optional
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -161,6 +162,10 @@ def _now_ms() -> int:
     return int(_now_utc().timestamp() * 1000)
 
 
+def _hash_secret(secret: str) -> str:
+    return hashlib.sha256(secret.strip().encode("utf-8")).hexdigest()
+
+
 def _find_row_by_identity(db: Session, req: ConnectRequest) -> Optional[str]:
     """
     يبحث عن صف موجود بـ:
@@ -272,6 +277,7 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
     يفعّل كود اشتراك ويربطه بالحساب والجهاز.
     - أولوية الرفض للحساب (إن اختلف) على الجهاز.
     - عند النجاح: يسجّل CODE_ACTIVATED + يحسب expires/remaining.
+    - إن أُرسل recovery_secret → يُخزَّن hash فقط.
     """
     code_clean = req.code.strip().upper()
 
@@ -326,13 +332,9 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
     if not expires_ms and duration_minutes:
         expires_ms = started_ms + (duration_minutes * 60 * 1000)
 
-    # hash رمز الاستعادة (إن أُرسل)
     recovery_hash = None
     if req.recovery_secret:
-        import hashlib
-        recovery_hash = hashlib.sha256(
-            req.recovery_secret.strip().encode("utf-8")
-        ).hexdigest()
+        recovery_hash = _hash_secret(req.recovery_secret)
 
     db.execute(text("""
         UPDATE subscription_codes SET
