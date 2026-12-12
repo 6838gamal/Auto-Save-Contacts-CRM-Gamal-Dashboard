@@ -8,9 +8,7 @@
 </head>
 <body>
 
-    <!-- ═══════════════════════════════════════════════════
-         الشريط الجانبي (يظهر على اليمين في الديسكتوب)
-         ═══════════════════════════════════════════════════ -->
+    <!-- الشريط الجانبي -->
     <aside class="sidebar" id="sidebar">
         <div class="sidebar-brand">
             <div class="brand-icon">🛡️</div>
@@ -30,21 +28,15 @@
         </div>
     </aside>
 
-    <!-- المحتوى الرئيسي -->
     <main class="main-content">
-        
-        <!-- الشريط العلوي (يحتوي على زر القائمة في الجوال) -->
         <header class="top-header">
-            <!-- زر القائمة (يظهر فقط في الجوال) -->
             <button class="menu-toggle" onclick="toggleMobileMenu()">
                 <span></span><span></span><span></span>
             </button>
-
             <div class="header-title">
                 <h1>لوحة إدارة أكواد الاشتراك</h1>
                 <p>إدارة سهلة .. تحكم أفضل</p>
             </div>
-
             <div class="user-profile">
                 <div class="user-info">
                     <span class="greeting">مرحباً بك</span>
@@ -77,16 +69,22 @@
                     <span class="stat-label">نشطة</span>
                 </div>
             </div>
-            <div class="stat-card blue">
-                <div class="stat-icon">📱</div>
+            <div class="stat-card orange">
+                <div class="stat-icon">⏸️</div>
                 <div class="stat-data">
-                    <span class="stat-value" id="stat-devices">0</span>
-                    <span class="stat-label">أجهزة مرتبطة</span>
+                    <span class="stat-value" id="stat-suspended">0</span>
+                    <span class="stat-label">موقوفة</span>
+                </div>
+            </div>
+            <div class="stat-card blue">
+                <div class="stat-icon">🔁</div>
+                <div class="stat-data">
+                    <span class="stat-value" id="stat-restored">0</span>
+                    <span class="stat-label">مُستعادة</span>
                 </div>
             </div>
         </section>
 
-        <!-- زر الإضافة العريض -->
         <button class="btn-add-main" onclick="openModal()">
             <span class="plus-icon">+</span> إضافة كود جديد
         </button>
@@ -98,13 +96,14 @@
                 <span class="icon-gear">⚙️</span>
             </div>
             <div class="search-bar">
-                <input type="text" id="table-search" placeholder="ابحث بالكود أو اسم المستخدم أو رقم الجهاز..." oninput="filterTable(this.value)">
+                <input type="text" id="table-search" placeholder="ابحث بالكود أو الحساب أو الاسم أو الجهاز أو IP..." oninput="filterTable(this.value)">
                 <button class="search-btn" type="button">🔍</button>
             </div>
             <div class="filter-pills">
                 <button class="pill active" data-filter="all" onclick="setFilter('all', this)">🔲 الكل</button>
                 <button class="pill" data-filter="active" onclick="setFilter('active', this)">✅ نشطة</button>
                 <button class="pill" data-filter="expired" onclick="setFilter('expired', this)">⏰ منتهية</button>
+                <button class="pill" data-filter="suspended" onclick="setFilter('suspended', this)">⏸️ موقوفة</button>
                 <button class="pill" data-filter="unused" onclick="setFilter('unused', this)">➖ غير مستخدمة</button>
             </div>
             <div class="action-row">
@@ -119,17 +118,14 @@
             </div>
         </section>
 
-        <!-- 
-          ═══════════════════════════════════════════════════
-          الجدول مع سكرول داخلي (يعرض 5 صفوف فقط)
-          ═══════════════════════════════════════════════════
-        -->
+        <!-- الجدول -->
         <div class="table-responsive">
             <table class="data-table">
                 <thead>
                     <tr>
                         <th style="width: 40px;"><input type="checkbox" id="select-all" onchange="toggleSelectAll(this.checked)"></th>
                         <th>كود الاشتراك</th>
+                        <th>الحساب</th>
                         <th>اسم المستخدم</th>
                         <th>نوع الجهاز</th>
                         <th>تاريخ الانتهاء</th>
@@ -141,16 +137,14 @@
             </table>
         </div>
 
-        <!-- الترقيم -->
         <div class="pagination-row">
             <div class="page-info" id="page-info">إظهار 0 من 0 كود</div>
         </div>
     </main>
 
-    <!-- الخلفية المعتمة للقائمة الجانبية (في الجوال) -->
     <div class="sidebar-overlay" id="sidebar-overlay" onclick="toggleMobileMenu()"></div>
 
-    <!-- نافذة الإضافة/التعديل (Modal) -->
+    <!-- نافذة الإضافة/التعديل -->
     <div class="modal-overlay hidden" id="modal-overlay" onclick="closeModal(event)">
         <div class="modal-content" onclick="event.stopPropagation()">
             <div class="modal-header">
@@ -161,6 +155,7 @@
                 <input type="hidden" id="sub-code-hidden">
                 <input type="hidden" id="bound_user_id">
                 <input type="hidden" id="bound_ip">
+                <input type="hidden" id="current_user_id_hidden">
 
                 <div class="modal-grid">
                     <div class="form-group full-width">
@@ -203,11 +198,34 @@
                     </div>
 
                     <div class="form-group">
-                        <label>الحالة</label>
+                        <label>حالة الكود</label>
                         <select id="is_active">
                             <option value="true" selected>✅ مفعّل</option>
                             <option value="false">⛔ موقوف</option>
                         </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>حالة الحساب</label>
+                        <select id="account_status">
+                            <option value="active" selected>✅ نشط</option>
+                            <option value="suspended">⏸️ موقوف</option>
+                            <option value="expired">⏰ منتهي</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>نوع الحساب</label>
+                        <select id="account_type">
+                            <option value="pending">⏳ غير محدد</option>
+                            <option value="email">📧 إيميل</option>
+                            <option value="phone">📱 هاتف</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>الحساب (إيميل / هاتف)</label>
+                        <input type="text" id="account_id" placeholder="مثال: user@mail.com أو 9677XXXXXXXX" maxlength="190">
                     </div>
 
                     <div class="form-group full-width">
@@ -216,21 +234,29 @@
                     </div>
 
                     <div class="form-group full-width user-picker">
-                        <label>الجهاز المرتبط (بحث بالكود/IP/الاسم)</label>
+                        <label>الجهاز المرتبط (بحث بالكود/الحساب/الاسم/IP)</label>
                         <div class="user-picker-box">
                             <input type="text" id="user-search" placeholder="🔍 ابحث عن جهاز..." autocomplete="off">
                             <button type="button" class="user-clear" onclick="clearUser()">✖</button>
                             <div id="user-dropdown" class="user-dropdown hidden"></div>
                         </div>
                         <small id="user-selected-hint" class="user-hint"></small>
-                        
+
                         <div id="user-details-card" class="user-details-card hidden">
                             <div class="detail-item"><span class="detail-label">ID:</span> <span class="detail-value mono" id="detail-id">-</span></div>
                             <div class="detail-item"><span class="detail-label">الموديل:</span> <span class="detail-value" id="detail-model">-</span></div>
                             <div class="detail-item"><span class="detail-label">IP:</span> <span class="detail-value mono" id="detail-ip">-</span></div>
                             <div class="detail-item"><span class="detail-label">النظام:</span> <span class="detail-value" id="detail-os">-</span></div>
-                            <div class="detail-actions" style="grid-column: 1/-1; margin-top:10px;">
-                                <button type="button" onclick="exportUserContacts('csv')" style="width:100%; padding:8px; border-radius:8px; border:1px solid #ccc; cursor:pointer;">📇 تصدير جهات الاتصال (CSV)</button>
+                            <div class="detail-actions" style="grid-column: 1/-1; margin-top:10px; display:flex; gap:6px; flex-wrap:wrap;">
+                                <button type="button" onclick="exportContactOne()" style="flex:1; min-width:110px; padding:8px; border-radius:8px; border:1px solid #ccc; cursor:pointer; background:#fff;">
+                                    📄 تصدير جهة واحدة
+                                </button>
+                                <button type="button" onclick="exportContactMany()" style="flex:1; min-width:110px; padding:8px; border-radius:8px; border:1px solid #ccc; cursor:pointer; background:#fff;">
+                                    📚 تصدير عدة جهات
+                                </button>
+                                <button type="button" onclick="exportContactAll()" style="flex:1; min-width:110px; padding:8px; border-radius:8px; border:1px solid #ccc; cursor:pointer; background:#fff;">
+                                    📦 تصدير الكل
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -249,15 +275,27 @@
         </div>
     </div>
 
+    <!-- نافذة التفاصيل الكاملة (للبيانات المتقدمة) -->
+    <div class="modal-overlay hidden" id="details-overlay" onclick="closeDetails(event)">
+        <div class="modal-content details-modal" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <h2>📋 كل بيانات السجل</h2>
+                <button class="close-btn" type="button" onclick="closeDetails()">✖</button>
+            </div>
+            <div id="details-body" class="details-body"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn-cancel" onclick="closeDetails()">إغلاق ✖</button>
+            </div>
+        </div>
+    </div>
+
     <script>
-        /* نفس السكريبت السابق بالكامل مع إضافة دالة فتح/إغلاق القائمة في الجوال */
         const API = "/api/subscriptions";
         const USERS_API = "/api/users";
         const EXPORT_API = "/api/export";
-        let retryTimer = null;
 
         // ═══════════════════════════════════════════════════════════
-        //  توليد الباقات ديناميكياً: من شهر واحد حتى 12 شهراً (مرن)
+        //  الباقات (1 → 12 شهراً)
         // ═══════════════════════════════════════════════════════════
         const PLANS = {};
         for (let m = 1; m <= 12; m++) {
@@ -281,6 +319,7 @@
         let autoRefreshTimer = null;
         let isRefreshing = false;
         let lastDataHash = "";
+        let expandedRows = new Set(); // الصفوف المفتوحة للتفاصيل المتقدمة
 
         document.addEventListener("DOMContentLoaded", () => {
             bindUserPicker();
@@ -289,28 +328,48 @@
             setGeneratedCode();
             loadSubs(false);
             startAutoRefresh();
-            document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+            document.addEventListener("keydown", (e) => {
+                if (e.key === "Escape") { closeModal(); closeDetails(); }
+            });
         });
 
-        // فتح/إغلاق القائمة الجانبية في الجوال
         function toggleMobileMenu() {
             document.getElementById("sidebar").classList.toggle("active");
             document.getElementById("sidebar-overlay").classList.toggle("active");
         }
 
         const AUTO_REFRESH_MS = 15000;
-        function hashData(data) { try { return data.map(s => `${s.code}|${s.bound_user_id}|${s.expires_at}|${s.is_active}|${s.user_fullname || ""}`).join("§"); } catch { return String(Date.now()); } }
+        function hashData(data) {
+            try {
+                return data.map(s =>
+                    `${s.code}|${s.current_user_id || s.bound_user_id}|${s.expires_at}|${s.is_active}|${s.account_status || ''}|${s.user_fullname || ''}|${s.account_id || ''}|${s.restore_count || 0}`
+                ).join("§");
+            } catch { return String(Date.now()); }
+        }
         function startAutoRefresh() { stopAutoRefresh(); autoRefreshTimer = setInterval(() => { if (document.visibilityState === "visible") loadSubs(true); }, AUTO_REFRESH_MS); }
         function stopAutoRefresh() { if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; } }
         document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") loadSubs(true); });
         window.addEventListener("online", () => loadSubs(true));
 
-        function openModal() { document.getElementById("modal-overlay").classList.remove("hidden"); resetForm(); setTimeout(() => document.getElementById("user-search").focus(), 100); }
-        function closeModal(e) { if (e && e.target !== e.currentTarget) return; document.getElementById("modal-overlay").classList.add("hidden"); }
+        // ═══════════════════════════════════════════════════════════
+        //  النوافذ
+        // ═══════════════════════════════════════════════════════════
+        function openModal() {
+            document.getElementById("modal-overlay").classList.remove("hidden");
+            resetForm();
+            setTimeout(() => document.getElementById("user-search").focus(), 100);
+        }
+        function closeModal(e) {
+            if (e && e.target !== e.currentTarget) return;
+            document.getElementById("modal-overlay").classList.add("hidden");
+        }
         function resetForm() {
             document.getElementById("sub-form").reset();
             document.getElementById("sub-code-hidden").value = "";
             document.getElementById("is_active").value = "true";
+            document.getElementById("account_status").value = "active";
+            document.getElementById("account_type").value = "pending";
+            document.getElementById("account_id").value = "";
             document.getElementById("plan_select").value = "12";
             document.getElementById("start_date").value = new Date().toISOString().slice(0, 10);
             recalcExpiry();
@@ -319,11 +378,112 @@
             setGeneratedCode();
         }
 
+        function closeDetails(e) {
+            if (e && e.target !== e.currentTarget) return;
+            document.getElementById("details-overlay").classList.add("hidden");
+        }
+
+        function openDetails(sub) {
+            const body = document.getElementById("details-body");
+            body.innerHTML = renderDetailsHTML(sub);
+            document.getElementById("details-overlay").classList.remove("hidden");
+        }
+
+        function renderDetailsHTML(s) {
+            const row = (label, value, mono = false) =>
+                `<div class="details-row">
+                    <span class="details-label">${label}</span>
+                    <span class="details-value ${mono ? 'mono' : ''}">${value ?? '—'}</span>
+                </div>`;
+
+            const accType = s.account_type === 'email' ? '📧 إيميل'
+                          : s.account_type === 'phone' ? '📱 هاتف'
+                          : '⏳ غير محدد';
+
+            const groups = [
+                ['🆔 الهوية', [
+                    ['الكود', s.code, true],
+                    ['الخطة', s.plan_label],
+                    ['الحساب', s.account_id],
+                    ['نوع الحساب', accType],
+                    ['الاسم الرباعي', s.user_fullname],
+                    ['المعرف الحالي', s.current_user_id, true],
+                    ['المعرف الأصلي', s.bound_user_id, true],
+                ]],
+                ['📊 الحالة والاستعادة', [
+                    ['حالة الكود', s.is_active ? '✅ مفعّل' : '⛔ موقوف'],
+                    ['حالة الحساب', s.account_status || '—'],
+                    ['عدد الاستعادات', s.restore_count ?? 0],
+                    ['آخر استعادة', fmtEpoch(s.last_restored_at)],
+                    ['وقت الإيقاف', fmtEpoch(s.suspended_at)],
+                    ['وقت طلب الاستعادة', fmtEpoch(s.restore_requested_at)],
+                ]],
+                ['⏱️ الزمن', [
+                    ['بدء الاشتراك', fmtEpoch(s.subscription_started_at)],
+                    ['انتهاء الاشتراك', fmtEpoch(s.subscription_expires_at)],
+                    ['المتبقي (دقيقة)', s.remaining_minutes ?? '—'],
+                    ['تاريخ التفعيل', fmtEpoch(s.activated_at)],
+                    ['تاريخ الانتهاء (قديم)', fmtEpoch(s.expires_at)],
+                    ['مدة الاشتراك (دقيقة)', s.duration_minutes ?? '—'],
+                    ['مدى الحياة؟', s.is_lifetime ? '✅ نعم' : '—'],
+                    ['تجريبي؟', s.is_trial ? '✅ نعم' : '—'],
+                ]],
+                ['📱 الجهاز', [
+                    ['device_id', s.device_id, true],
+                    ['android_id', s.android_id, true],
+                    ['install_uuid', s.install_uuid, true],
+                    ['الموديل', s.device_model],
+                    ['نظام التشغيل', s.os_version],
+                    ['نوع الشبكة', s.network_type],
+                    ['IP عام', s.public_ip, true],
+                    ['IP محلي', s.local_ip, true],
+                    ['الموقع', s.location_info],
+                ]],
+                ['📇 جهات الاتصال', [
+                    ['المحفوظة', s.saved_contacts_count ?? 0],
+                    ['حد الجهات', s.max_contacts ?? '—'],
+                    ['المستخدم', s.used_contacts ?? 0],
+                    ['مجاني مستخدم', s.free_contacts_used ?? 0],
+                    ['حد المجاني', s.free_contacts_limit ?? '—'],
+                    ['نفد المجاني؟', s.free_tier_exhausted ? '✅ نعم' : '—'],
+                ]],
+                ['🕒 التواريخ', [
+                    ['أول ظهور', s.first_seen],
+                    ['آخر ظهور', s.last_seen],
+                    ['تاريخ الإنشاء', s.created_at],
+                    ['آخر تحديث', s.updated_at],
+                    ['إصدار التطبيق', s.app_version],
+                    ['آخر جهاز استخدم', s.last_used_user_id],
+                ]],
+                ['📝 أخرى', [
+                    ['ملاحظات', s.notes],
+                ]],
+            ];
+
+            return groups.map(([title, items]) => `
+                <div class="details-group">
+                    <h4>${title}</h4>
+                    ${items.map(([l, v, m]) => row(l, v, m)).join('')}
+                </div>
+            `).join('');
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  أدوات
+        // ═══════════════════════════════════════════════════════════
         function showCopyToast(msg, isError = false) {
             let toast = document.getElementById("copy-toast");
-            if (!toast) { toast = document.createElement("div"); toast.id = "copy-toast"; toast.className = "copy-toast"; document.body.appendChild(toast); }
-            toast.textContent = msg; toast.classList.toggle("error", !!isError); toast.classList.add("show");
-            clearTimeout(copyToastTimer); copyToastTimer = setTimeout(() => toast.classList.remove("show"), 1800);
+            if (!toast) {
+                toast = document.createElement("div");
+                toast.id = "copy-toast";
+                toast.className = "copy-toast";
+                document.body.appendChild(toast);
+            }
+            toast.textContent = msg;
+            toast.classList.toggle("error", !!isError);
+            toast.classList.add("show");
+            clearTimeout(copyToastTimer);
+            copyToastTimer = setTimeout(() => toast.classList.remove("show"), 1800);
         }
 
         async function safeFetch(url, options = {}) {
@@ -332,26 +492,56 @@
                 if (!res.ok) {
                     let detail = `HTTP ${res.status}`;
                     try { const data = await res.json(); detail = data.detail || data.message || JSON.stringify(data); } catch {}
-                    alert(`❌ ${detail}`); return null;
+                    alert(`❌ ${detail}`);
+                    return null;
                 }
                 return await res.json();
-            } catch (err) { alert(`❌ فشل الاتصال بالخادم: ${err.message}`); return null; }
+            } catch (err) {
+                alert(`❌ فشل الاتصال بالخادم: ${err.message}`);
+                return null;
+            }
         }
 
-        function generateCode() { const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; return [4,4,4].map(len => Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join("")).join("-"); }
-        function generateUniqueCode() { const existing = new Set(allSubs.map(s => String(s.code).toUpperCase())); for (let i = 0; i < 20; i++) { const c = generateCode(); if (!existing.has(c)) return c; } return generateCode(); }
-        function setGeneratedCode() { const code = generateUniqueCode(); document.getElementById("code").value = code; document.getElementById("code-warn").textContent = ""; }
+        function generateCode() {
+            const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            return [4, 4, 4].map(len =>
+                Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join("")
+            ).join("-");
+        }
+        function generateUniqueCode() {
+            const existing = new Set(allSubs.map(s => String(s.code).toUpperCase()));
+            for (let i = 0; i < 20; i++) {
+                const c = generateCode();
+                if (!existing.has(c)) return c;
+            }
+            return generateCode();
+        }
+        function setGeneratedCode() {
+            const code = generateUniqueCode();
+            document.getElementById("code").value = code;
+            document.getElementById("code-warn").textContent = "";
+        }
 
         function recalcExpiry() {
-            const planKey = document.getElementById("plan_select").value; const plan = PLANS[planKey];
+            const planKey = document.getElementById("plan_select").value;
+            const plan = PLANS[planKey];
             const startVal = document.getElementById("start_date").value;
-            if (!startVal) { document.getElementById("expires_display").value = "—"; document.getElementById("expires_at").value = ""; return; }
-            const start = new Date(startVal + "T00:00:00"); const end = new Date(start); end.setMonth(end.getMonth() + plan.months);
-            document.getElementById("expires_at").value = end.getTime(); document.getElementById("expires_display").value = end.toLocaleDateString("ar-EG");
+            if (!startVal) {
+                document.getElementById("expires_display").value = "—";
+                document.getElementById("expires_at").value = "";
+                return;
+            }
+            const start = new Date(startVal + "T00:00:00");
+            const end = new Date(start);
+            end.setMonth(end.getMonth() + plan.months);
+            document.getElementById("expires_at").value = end.getTime();
+            document.getElementById("expires_display").value = end.toLocaleDateString("ar-EG");
         }
-        function fmtEpoch(ms) { if (!ms) return "-"; const d = new Date(Number(ms)); return isNaN(d.getTime()) ? "-" : d.toLocaleDateString("ar-EG"); }
-
-        // تقريب المدة لأقرب عدد أشهر بين 1 و12 لدعم كل الباقات المرنة
+        function fmtEpoch(ms) {
+            if (!ms) return "-";
+            const d = new Date(Number(ms));
+            return isNaN(d.getTime()) ? "-" : d.toLocaleDateString("ar-EG");
+        }
         function inferPlanKey(s) {
             if (!s.expires_at || !s.created_at) return "12";
             const days = (Number(s.expires_at) - new Date(s.created_at).getTime()) / (1000 * 60 * 60 * 24);
@@ -361,67 +551,202 @@
             return String(months);
         }
 
-        function userId(u) { return u.bound_user_id ?? u.code ?? ""; }
-        function userName(u) { return u.bound_user_id ?? u.code ?? ""; }
+        function userId(u) { return u.current_user_id ?? u.bound_user_id ?? u.code ?? ""; }
+        function userName(u) { return u.user_fullname ?? u.bound_user_id ?? u.code ?? ""; }
         function userIp(u) { return u.public_ip ?? u.bound_ip ?? ""; }
 
-        function dedupeUsers(list) { const seen = new Map(); for (const u of list) { const key = String(userId(u) || u.install_uuid || "").trim(); if (!key) continue; if (!seen.has(key)) seen.set(key, u); } return Array.from(seen.values()); }
-        async function searchUsers(query) { try { const url = query.trim() ? `${USERS_API}?q=${encodeURIComponent(query)}&limit=50` : `${USERS_API}?limit=50`; const res = await fetch(url); return res.ok ? await res.json() : []; } catch { return []; } }
+        function dedupeUsers(list) {
+            const seen = new Map();
+            for (const u of list) {
+                const key = String(userId(u) || u.install_uuid || "").trim();
+                if (!key) continue;
+                if (!seen.has(key)) seen.set(key, u);
+            }
+            return Array.from(seen.values());
+        }
+        async function searchUsers(query) {
+            try {
+                const url = query.trim()
+                    ? `${USERS_API}?q=${encodeURIComponent(query)}&limit=50`
+                    : `${USERS_API}?limit=50`;
+                const res = await fetch(url);
+                return res.ok ? await res.json() : [];
+            } catch { return []; }
+        }
 
         function bindUserPicker() {
-            const input = document.getElementById("user-search"); const dd = document.getElementById("user-dropdown");
+            const input = document.getElementById("user-search");
+            const dd = document.getElementById("user-dropdown");
             input.addEventListener("input", () => {
                 clearTimeout(userSearchTimer);
                 userSearchTimer = setTimeout(async () => {
-                    const raw = await searchUsers(input.value); allUsers = dedupeUsers(raw);
-                    if (!allUsers.length) dd.innerHTML = `<div class="user-empty">لا توجد نتائج</div>`;
-                    else dd.innerHTML = allUsers.map(u => `<div class="user-item" onclick="selectUser(JSON.parse(decodeURIComponent('${encodeURIComponent(JSON.stringify(u))}')))"><div><span class="user-name mono">${u.bound_user_id || u.code}</span></div><span class="user-ip">${u.device_model || u.public_ip || ''}</span></div>`).join("");
+                    const raw = await searchUsers(input.value);
+                    allUsers = dedupeUsers(raw);
+                    if (!allUsers.length) {
+                        dd.innerHTML = `<div class="user-empty">لا توجد نتائج</div>`;
+                    } else {
+                        dd.innerHTML = allUsers.map(u =>
+                            `<div class="user-item" onclick="selectUser(JSON.parse(decodeURIComponent('${encodeURIComponent(JSON.stringify(u))}')))">
+                                <div><span class="user-name mono">${userId(u)}</span></div>
+                                <span class="user-ip">${u.device_model || u.public_ip || ''}</span>
+                            </div>`
+                        ).join("");
+                    }
                     dd.classList.remove("hidden");
                 }, 300);
             });
-            document.addEventListener("click", (e) => { if (!e.target.closest(".user-picker")) dd.classList.add("hidden"); });
+            document.addEventListener("click", (e) => {
+                if (!e.target.closest(".user-picker")) dd.classList.add("hidden");
+            });
         }
 
         function selectUser(u) {
-            selectedUser = u; document.getElementById("bound_user_id").value = userId(u); document.getElementById("user-search").value = userName(u); document.getElementById("bound_ip").value = userIp(u) || ""; document.getElementById("user_fullname").value = u.user_fullname || "";
-            document.getElementById("detail-id").textContent = userId(u) || "-"; document.getElementById("detail-model").textContent = u.device_model || "-"; document.getElementById("detail-ip").textContent = userIp(u) || "-"; document.getElementById("detail-os").textContent = u.os_version || "-";
+            selectedUser = u;
+            document.getElementById("bound_user_id").value = u.bound_user_id || "";
+            document.getElementById("current_user_id_hidden").value = u.current_user_id || u.bound_user_id || "";
+            document.getElementById("user-search").value = userName(u);
+            document.getElementById("bound_ip").value = userIp(u) || "";
+            document.getElementById("user_fullname").value = u.user_fullname || "";
+            document.getElementById("account_id").value = u.account_id || "";
+            document.getElementById("account_type").value = u.account_type || "pending";
+            document.getElementById("account_status").value = u.account_status || "active";
+            document.getElementById("detail-id").textContent = userId(u) || "-";
+            document.getElementById("detail-model").textContent = u.device_model || "-";
+            document.getElementById("detail-ip").textContent = userIp(u) || "-";
+            document.getElementById("detail-os").textContent = u.os_version || "-";
             document.getElementById("user-details-card").classList.remove("hidden");
-            const hint = document.getElementById("user-selected-hint"); hint.textContent = `✅ مرتبط بـ: ${userId(u)}`; hint.style.color = "var(--success)";
+            const hint = document.getElementById("user-selected-hint");
+            hint.textContent = `✅ مرتبط بـ: ${userId(u)}`;
+            hint.style.color = "var(--success)";
             document.getElementById("user-dropdown").classList.add("hidden");
         }
         function clearUser() {
-            selectedUser = null; document.getElementById("bound_user_id").value = ""; document.getElementById("user-search").value = ""; document.getElementById("bound_ip").value = ""; document.getElementById("user_fullname").value = ""; document.getElementById("user-selected-hint").textContent = "";
-            document.getElementById("user-dropdown").classList.add("hidden"); document.getElementById("user-details-card").classList.add("hidden");
+            selectedUser = null;
+            document.getElementById("bound_user_id").value = "";
+            document.getElementById("current_user_id_hidden").value = "";
+            document.getElementById("user-search").value = "";
+            document.getElementById("bound_ip").value = "";
+            document.getElementById("user-selected-hint").textContent = "";
+            document.getElementById("user-dropdown").classList.add("hidden");
+            document.getElementById("user-details-card").classList.add("hidden");
         }
 
         async function copyCode(code, btnEl) {
             if (!code) return;
-            try { await navigator.clipboard.writeText(code); showCopyToast(`✅ تم النسخ: ${code}`); if (btnEl) { const orig = btnEl.innerHTML; btnEl.innerHTML = "✅"; setTimeout(() => btnEl.innerHTML = orig, 1500); } } catch { showCopyToast("❌ فشل النسخ", true); }
+            try {
+                await navigator.clipboard.writeText(code);
+                showCopyToast(`✅ تم النسخ: ${code}`);
+                if (btnEl) {
+                    const orig = btnEl.innerHTML;
+                    btnEl.innerHTML = "✅";
+                    setTimeout(() => btnEl.innerHTML = orig, 1500);
+                }
+            } catch { showCopyToast("❌ فشل النسخ", true); }
         }
 
-        function exportAll(format) { if (!allSubs.length) return alert("لا توجد بيانات"); window.location.href = `${EXPORT_API}/subscriptions?format=${format}`; }
+        // ═══════════════════════════════════════════════════════════
+        //  التصدير
+        // ═══════════════════════════════════════════════════════════
+        function exportAll(format) {
+            if (!allSubs.length) return alert("لا توجد بيانات");
+            window.location.href = `${EXPORT_API}/subscriptions?format=${format}`;
+        }
         function openExportPicker() {
             const selected = Array.from(document.querySelectorAll(".row-select:checked")).map(cb => cb.value);
             if (!selected.length) return alert("لم تحدد أي سجل.");
-            const format = prompt("اختر الصيغة (csv أو xlsx):", "csv"); if (!format) return;
+            const format = prompt("اختر الصيغة (csv أو xlsx):", "csv");
+            if (!format) return;
             window.location.href = `${EXPORT_API}/subscriptions?format=${format.toLowerCase()}&codes=${encodeURIComponent(selected.join(","))}`;
         }
-        function exportUserContacts(format = "csv") { const uid = document.getElementById("bound_user_id").value; if (!uid) return alert("اختر جهازاً أولاً"); window.location.href = `${EXPORT_API}/contacts/${encodeURIComponent(uid)}?format=${format}`; }
 
-        function setFilter(type, btn) { document.querySelectorAll('.pill').forEach(p => p.classList.remove('active')); btn.classList.add('active'); currentFilter = type; applyFilters(); }
-        function filterTable(query) { currentSearch = query.trim().toLowerCase(); applyFilters(); }
-        
+        function exportContactOne() {
+            const uid = document.getElementById("bound_user_id").value
+                     || document.getElementById("current_user_id_hidden").value;
+            if (!uid) return alert("اختر جهازاً أولاً");
+            const cid = prompt("أدخل معرف جهة الاتصال (contact_id):");
+            if (!cid) return;
+            const fmt = (prompt("الصيغة (csv أو xlsx):", "csv") || "csv").toLowerCase();
+            window.location.href = `${EXPORT_API}/contacts?scope=one&contact_id=${encodeURIComponent(cid)}&format=${fmt}`;
+        }
+
+        function exportContactMany() {
+            const uid = document.getElementById("bound_user_id").value
+                     || document.getElementById("current_user_id_hidden").value;
+            if (!uid) return alert("اختر جهازاً أولاً");
+            const ids = prompt("أدخل معرفات جهات الاتصال مفصولة بفواصل (مثال: 1,2,3):");
+            if (!ids) return;
+            const fmt = (prompt("الصيغة (csv أو xlsx):", "csv") || "csv").toLowerCase();
+            window.location.href = `${EXPORT_API}/contacts?scope=many&contact_ids=${encodeURIComponent(ids)}&format=${fmt}`;
+        }
+
+        function exportContactAll() {
+            const uid = document.getElementById("bound_user_id").value
+                     || document.getElementById("current_user_id_hidden").value;
+            const fmt = (prompt("الصيغة (csv أو xlsx):", "csv") || "csv").toLowerCase();
+            if (uid) {
+                window.location.href = `${EXPORT_API}/contacts?scope=all&device_id=${encodeURIComponent(uid)}&format=${fmt}`;
+            } else {
+                window.location.href = `${EXPORT_API}/contacts?scope=all&format=${fmt}`;
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  الفلترة والعرض
+        // ═══════════════════════════════════════════════════════════
+        function setFilter(type, btn) {
+            document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
+            btn.classList.add('active');
+            currentFilter = type;
+            applyFilters();
+        }
+        function filterTable(query) {
+            currentSearch = query.trim().toLowerCase();
+            applyFilters();
+        }
+
         function applyFilters() {
             filteredSubs = allSubs.filter(s => {
-                const matchSearch = !currentSearch || String(s.code).toLowerCase().includes(currentSearch) || String(s.user_fullname || "").toLowerCase().includes(currentSearch) || String(s.bound_user_id || "").toLowerCase().includes(currentSearch) || String(s.public_ip || "").toLowerCase().includes(currentSearch) || String(s.device_model || "").toLowerCase().includes(currentSearch);
+                const matchSearch = !currentSearch
+                    || String(s.code).toLowerCase().includes(currentSearch)
+                    || String(s.user_fullname || "").toLowerCase().includes(currentSearch)
+                    || String(s.account_id || "").toLowerCase().includes(currentSearch)
+                    || String(s.current_user_id || s.bound_user_id || "").toLowerCase().includes(currentSearch)
+                    || String(s.public_ip || "").toLowerCase().includes(currentSearch)
+                    || String(s.local_ip || "").toLowerCase().includes(currentSearch)
+                    || String(s.device_model || "").toLowerCase().includes(currentSearch)
+                    || String(s.os_version || "").toLowerCase().includes(currentSearch)
+                    || String(s.install_uuid || "").toLowerCase().includes(currentSearch);
                 if (!matchSearch) return false;
-                const isExpired = s.expires_at && Date.now() >= Number(s.expires_at);
-                const isUnused = !s.bound_user_id;
-                if (currentFilter === 'active') return s.is_active && !isExpired;
+                const isExpired = (s.account_status === 'expired') || (s.expires_at && Date.now() >= Number(s.expires_at));
+                const isSuspended = s.account_status === 'suspended';
+                const isUnused = !s.current_user_id && !s.bound_user_id;
+                if (currentFilter === 'active') return s.is_active && !isExpired && !isSuspended;
                 if (currentFilter === 'expired') return isExpired;
+                if (currentFilter === 'suspended') return isSuspended;
                 if (currentFilter === 'unused') return isUnused;
                 return true;
             });
+            renderUI();
+        }
+
+        function getStatus(s) {
+            if (s.account_status === 'suspended') return { cls: 'suspended', text: '⏸️ موقوف' };
+            if (s.account_status === 'expired' || (s.expires_at && Date.now() >= Number(s.expires_at))) return { cls: 'expired', text: '⏰ منتهي' };
+            if (!s.is_active) return { cls: 'unused', text: '⛔ معطّل' };
+            return { cls: 'active', text: '✅ نشط' };
+        }
+        function getDeviceIcon(os) {
+            if (!os) return '❓';
+            os = os.toLowerCase();
+            if (os.includes('android')) return '🤖';
+            if (os.includes('ios') || os.includes('iphone')) return '🍏';
+            if (os.includes('windows')) return '🪟';
+            return '📱';
+        }
+
+        function toggleRowDetails(code) {
+            if (expandedRows.has(code)) expandedRows.delete(code);
+            else expandedRows.add(code);
             renderUI();
         }
 
@@ -429,70 +754,195 @@
             updateStats();
             const tbody = document.getElementById("subs-table-body");
             if (!filteredSubs.length) {
-                tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:20px;">لا توجد نتائج</td></tr>`;
-                updatePagination(); return;
+                tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:20px;">لا توجد نتائج</td></tr>`;
+                updatePagination();
+                return;
             }
-            const getStatus = (s) => { if (!s.is_active) return { cls: 'unused', text: '⛔ موقوف' }; if (s.expires_at && Date.now() >= Number(s.expires_at)) return { cls: 'expired', text: '⏰ منتهي' }; return { cls: 'active', text: '✅ نشط' }; };
-            const getDeviceIcon = (os) => { if (!os) return '❓'; os = os.toLowerCase(); if (os.includes('android')) return '🤖'; if (os.includes('ios') || os.includes('iphone')) return '🍏'; if (os.includes('windows')) return '🪟'; return '📱'; };
-            
+
             tbody.innerHTML = filteredSubs.map(s => {
-                const st = getStatus(s); const enc = encodeURIComponent(JSON.stringify(s));
-                return `<tr>
+                const st = getStatus(s);
+                const enc = encodeURIComponent(JSON.stringify(s));
+                const accLabel = s.account_id
+                    ? `${s.account_type === 'email' ? '📧' : s.account_type === 'phone' ? '📱' : '⏳'} ${s.account_id}`
+                    : '<span style="color:#ccc">—</span>';
+                const restoreBadge = (s.restore_count > 0)
+                    ? `<span class="badge-restored" title="عدد الاستعادات">🔁 ${s.restore_count}</span>`
+                    : '';
+                const isExpanded = expandedRows.has(s.code);
+
+                let row = `<tr>
                     <td><input type="checkbox" class="row-select" value="${s.code}"></td>
-                    <td style="font-family:monospace; font-weight:800; color:var(--primary);">${s.code} <button onclick="copyCode('${s.code}', this)" style="background:none;border:none;cursor:pointer;">📋</button></td>
+                    <td style="font-family:monospace; font-weight:800; color:var(--primary);">${s.code}
+                        <button onclick="copyCode('${s.code}', this)" style="background:none;border:none;cursor:pointer;">📋</button>
+                    </td>
+                    <td>${accLabel}</td>
                     <td>${s.user_fullname || '<span style="color:#ccc">—</span>'}</td>
                     <td>${getDeviceIcon(s.os_version)} ${s.os_version || '-'}</td>
                     <td style="direction:ltr; text-align:right;">${s.is_lifetime ? '∞' : fmtEpoch(s.expires_at)}</td>
-                    <td><span class="status-badge ${st.cls}">${st.text}</span></td>
-                    <td><div class="action-btns"><button class="btn-edit" onclick="editSub(JSON.parse(decodeURIComponent('${enc}')))" title="تعديل">✏️</button><button class="btn-delete" onclick="deleteSub('${s.code}')" title="حذف">🗑️</button></div></td>
+                    <td><span class="status-badge ${st.cls}">${st.text}</span> ${restoreBadge}</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="btn-edit" onclick="editSub(JSON.parse(decodeURIComponent('${enc}')))" title="تعديل">✏️</button>
+                            ${s.account_status === 'suspended'
+                                ? `<button class="btn-reactivate" onclick="reactivateAccount('${s.account_id}')" title="إعادة تفعيل">▶️</button>`
+                                : `<button class="btn-suspend" onclick="suspendAccount('${s.account_id}')" title="إيقاف">⏸️</button>`}
+                            <button class="btn-details" onclick="openDetails(JSON.parse(decodeURIComponent('${enc}')))" title="كل التفاصيل">📋</button>
+                            <button class="btn-delete" onclick="deleteSub('${s.code}')" title="حذف">🗑️</button>
+                        </div>
+                    </td>
                 </tr>`;
+
+                // صف التفاصيل المتقدمة (قابل للطي)
+                if (isExpanded) {
+                    row += `<tr class="details-row-expanded">
+                        <td colspan="8">
+                            <div class="details-inline">
+                                ${renderDetailsHTML(s)}
+                            </div>
+                        </td>
+                    </tr>`;
+                }
+                return row;
             }).join("");
             updatePagination();
         }
 
         function updateStats() {
-            let active = 0, expired = 0, unused = 0;
-            allSubs.forEach(s => { if (!s.bound_user_id) unused++; else if (s.expires_at && Date.now() >= Number(s.expires_at)) expired++; else if (s.is_active) active++; });
-            document.getElementById("stat-unused").textContent = unused; document.getElementById("stat-active").textContent = active; document.getElementById("stat-expired").textContent = expired; document.getElementById("stat-devices").textContent = allSubs.length;
+            let active = 0, expired = 0, unused = 0, suspended = 0, restored = 0;
+            allSubs.forEach(s => {
+                if (!s.current_user_id && !s.bound_user_id) unused++;
+                else if (s.account_status === 'suspended') suspended++;
+                else if (s.account_status === 'expired' || (s.expires_at && Date.now() >= Number(s.expires_at))) expired++;
+                else if (s.is_active) active++;
+                if ((s.restore_count || 0) > 0) restored++;
+            });
+            document.getElementById("stat-unused").textContent = unused;
+            document.getElementById("stat-active").textContent = active;
+            document.getElementById("stat-expired").textContent = expired;
+            document.getElementById("stat-suspended").textContent = suspended;
+            document.getElementById("stat-restored").textContent = restored;
         }
-        function updatePagination() { document.getElementById("page-info").textContent = `إظهار ${filteredSubs.length} من إجمالي ${allSubs.length} كود`; }
-        function toggleSelectAll(checked) { document.querySelectorAll(".row-select").forEach(cb => cb.checked = checked); }
+        function updatePagination() {
+            document.getElementById("page-info").textContent = `إظهار ${filteredSubs.length} من إجمالي ${allSubs.length} كود`;
+        }
+        function toggleSelectAll(checked) {
+            document.querySelectorAll(".row-select").forEach(cb => cb.checked = checked);
+        }
 
         async function loadSubs(silent = false) {
-            if (isRefreshing) return; isRefreshing = true;
-            const ind = document.getElementById("refresh-indicator"); if (ind) ind.style.transform = "rotate(180deg)";
+            if (isRefreshing) return;
+            isRefreshing = true;
+            const ind = document.getElementById("refresh-indicator");
+            if (ind) ind.style.transform = "rotate(180deg)";
             try {
-                const res = await fetch(API); if (!res.ok) throw new Error("فشل الاتصال");
-                const data = await res.json(); const newHash = hashData(data);
-                if (newHash !== lastDataHash || !silent) { lastDataHash = newHash; allSubs = data; applyFilters(); }
-            } catch (err) { if (!silent) alert("تعذر تحميل البيانات: " + err.message); }
-            finally { isRefreshing = false; setTimeout(() => { if (ind) ind.style.transform = "none"; }, 500); }
+                const res = await fetch(API);
+                if (!res.ok) throw new Error("فشل الاتصال");
+                const data = await res.json();
+                const newHash = hashData(data);
+                if (newHash !== lastDataHash || !silent) {
+                    lastDataHash = newHash;
+                    allSubs = data;
+                    applyFilters();
+                }
+            } catch (err) {
+                if (!silent) alert("تعذر تحميل البيانات: " + err.message);
+            } finally {
+                isRefreshing = false;
+                setTimeout(() => { if (ind) ind.style.transform = "none"; }, 500);
+            }
         }
 
         function editSub(s) {
-            openModal(); document.getElementById("modal-title").textContent = "تعديل الكود: " + s.code;
-            document.getElementById("sub-code-hidden").value = s.code; document.getElementById("code").value = s.code;
-            document.getElementById("user_fullname").value = s.user_fullname || ""; document.getElementById("bound_ip").value = s.bound_ip || "";
-            document.getElementById("is_active").value = s.is_active ? "true" : "false"; document.getElementById("notes").value = s.notes || "";
+            openModal();
+            document.getElementById("modal-title").textContent = "تعديل الكود: " + s.code;
+            document.getElementById("sub-code-hidden").value = s.code;
+            document.getElementById("code").value = s.code;
+            document.getElementById("user_fullname").value = s.user_fullname || "";
+            document.getElementById("bound_ip").value = s.bound_ip || "";
+            document.getElementById("is_active").value = s.is_active ? "true" : "false";
+            document.getElementById("account_status").value = s.account_status || "active";
+            document.getElementById("account_type").value = s.account_type || "pending";
+            document.getElementById("account_id").value = s.account_id || "";
+            document.getElementById("notes").value = s.notes || "";
             document.getElementById("plan_select").value = inferPlanKey(s);
-            const start = s.created_at ? new Date(s.created_at) : new Date(); document.getElementById("start_date").value = start.toISOString().slice(0, 10); recalcExpiry();
-            if (s.bound_user_id) { selectUser({ bound_user_id: s.bound_user_id, bound_ip: s.bound_ip, public_ip: s.public_ip, device_model: s.device_model, os_version: s.os_version, user_fullname: s.user_fullname }); } else { clearUser(); }
+            const start = s.created_at ? new Date(s.created_at) : new Date();
+            document.getElementById("start_date").value = start.toISOString().slice(0, 10);
+            recalcExpiry();
+            if (s.current_user_id || s.bound_user_id) {
+                selectUser({
+                    bound_user_id: s.bound_user_id,
+                    current_user_id: s.current_user_id,
+                    bound_ip: s.bound_ip,
+                    public_ip: s.public_ip,
+                    device_model: s.device_model,
+                    os_version: s.os_version,
+                    user_fullname: s.user_fullname,
+                    account_id: s.account_id,
+                    account_type: s.account_type,
+                    account_status: s.account_status,
+                });
+            } else {
+                clearUser();
+            }
         }
 
-        async function deleteSub(code) { if (!confirm(`هل أنت متأكد من حذف الكود "${code}"؟`)) return; const res = await safeFetch(`${API}/${encodeURIComponent(code)}`, { method: "DELETE" }); if (res) loadSubs(false); }
+        async function deleteSub(code) {
+            if (!confirm(`هل أنت متأكد من حذف الكود "${code}"؟`)) return;
+            const res = await safeFetch(`${API}/${encodeURIComponent(code)}`, { method: "DELETE" });
+            if (res) loadSubs(false);
+        }
+
+        async function suspendAccount(accountId) {
+            if (!accountId) return alert("لا يوجد حساب مرتبط لإيقافه");
+            if (!confirm(`إيقاف الحساب "${accountId}"؟`)) return;
+            const res = await safeFetch(`${API}/${encodeURIComponent(accountId)}/suspend`, { method: "POST" });
+            if (res) loadSubs(false);
+        }
+
+        async function reactivateAccount(accountId) {
+            if (!accountId) return alert("لا يوجد حساب مرتبط");
+            if (!confirm(`إعادة تفعيل الحساب "${accountId}"؟`)) return;
+            const res = await safeFetch(`${API}/${encodeURIComponent(accountId)}/reactivate`, { method: "POST" });
+            if (res) loadSubs(false);
+        }
 
         document.getElementById("sub-form").addEventListener("submit", async (e) => {
-            e.preventDefault(); const originalCode = document.getElementById("sub-code-hidden").value; const isEdit = !!originalCode;
-            const codeValue = document.getElementById("code").value.trim().toUpperCase(); if (!codeValue) return alert("❌ يرجى توليد كود أولاً");
-            const planKey = document.getElementById("plan_select").value; const plan = PLANS[planKey];
+            e.preventDefault();
+            const originalCode = document.getElementById("sub-code-hidden").value;
+            const isEdit = !!originalCode;
+            const codeValue = document.getElementById("code").value.trim().toUpperCase();
+            if (!codeValue) return alert("❌ يرجى توليد كود أولاً");
+            const planKey = document.getElementById("plan_select").value;
+            const plan = PLANS[planKey];
             const body = {
-                code: codeValue, plan_label: plan.label, is_subscribed: true, is_active: document.getElementById("is_active").value === "true", is_trial: false, is_lifetime: false, duration_minutes: plan.minutes,
-                bound_user_id: document.getElementById("bound_user_id").value || null, bound_ip: document.getElementById("bound_ip").value.trim() || null, user_fullname: document.getElementById("user_fullname").value.trim() || null,
-                expires_at: document.getElementById("expires_at").value ? parseInt(document.getElementById("expires_at").value, 10) : null, notes: document.getElementById("notes").value.trim(),
+                code: codeValue,
+                plan_label: plan.label,
+                is_subscribed: true,
+                is_active: document.getElementById("is_active").value === "true",
+                is_trial: false,
+                is_lifetime: false,
+                duration_minutes: plan.minutes,
+                bound_user_id: document.getElementById("bound_user_id").value || null,
+                current_user_id: document.getElementById("current_user_id_hidden").value || null,
+                bound_ip: document.getElementById("bound_ip").value.trim() || null,
+                user_fullname: document.getElementById("user_fullname").value.trim() || null,
+                account_id: document.getElementById("account_id").value.trim() || null,
+                account_type: document.getElementById("account_type").value,
+                account_status: document.getElementById("account_status").value,
+                expires_at: document.getElementById("expires_at").value ? parseInt(document.getElementById("expires_at").value, 10) : null,
+                notes: document.getElementById("notes").value.trim(),
             };
-            const method = isEdit ? "PUT" : "POST"; const url = isEdit ? `${API}/${encodeURIComponent(originalCode)}` : API;
-            const result = await safeFetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-            if (result) { closeModal(); loadSubs(false); }
+            const method = isEdit ? "PUT" : "POST";
+            const url = isEdit ? `${API}/${encodeURIComponent(originalCode)}` : API;
+            const result = await safeFetch(url, {
+                method,
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body),
+            });
+            if (result) {
+                closeModal();
+                loadSubs(false);
+            }
         });
     </script>
 </body>
