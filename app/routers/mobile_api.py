@@ -4,16 +4,18 @@ Mobile API — نقاط النهاية التي يتصل بها تطبيق Andro
 - تعمل بجانب لوحة الإدارة في نفس السيرفر (Render).
 - تستخدم جدول subscription_codes فقط (لا جدول منفصل).
 - تتحقق من X-API-Key في كل طلب.
-- أسماء الحقول مطابقة تماماً لنماذج Kotlin.
+- أسماء الحقول مطابقة لنماذج Kotlin.
 
-المسارات الناتجة (لأن prefix="/api"):
+المسارات (لأن prefix="/api"):
     POST /api/subscription/connect
     POST /api/subscription/activate
     POST /api/subscription/verify
     POST /api/subscription/usage
     POST /api/subscription/review-request
-    POST /api/subscription/restore      ← جديد
+    POST /api/subscription/restore
     POST /api/mobile/subscriptions/{code}/use
+    POST /api/users/{device_id}/contacts
+    POST /api/users/{device_id}/contacts/sync
 """
 import os
 import uuid as _uuid
@@ -25,7 +27,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 
 from ..database import get_db
-from .. import crud
+from .. import crud, crud_contacts, schemas
 
 
 router = APIRouter(prefix="/api", tags=["Mobile App"])
@@ -39,6 +41,10 @@ MOBILE_API_KEY = os.getenv("MOBILE_API_KEY", "").strip()
 
 
 def verify_mobile_key(x_api_key: Optional[str] = Header(None)):
+    """
+    - إذا لم يُعرّف MOBILE_API_KEY → يسمح (للتطوير فقط).
+    - إذا عُرّف → يجب أن يطابق X-API-Key.
+    """
     if not MOBILE_API_KEY:
         return
     if not x_api_key or x_api_key != MOBILE_API_KEY:
@@ -83,9 +89,10 @@ class ActivateRequest(BaseModel):
     network_type: str
     saved_contacts_count: int = 0
     app_version: str = "1.0"
-    # ✨ الحساب (إيميل/هاتف) — لربط الكود بالحساب
+    # الحساب (إيميل/هاتف) — لربط الكود بالحساب
     account_id: Optional[str] = None
     account_type: Optional[str] = None  # email | phone
+    recovery_secret: Optional[str] = None  # الرمز الصريح (يُخزَّن hash فقط)
 
 
 class VerifyRequest(BaseModel):
@@ -124,14 +131,12 @@ class ReviewRequest(BaseModel):
     account_type: Optional[str] = None
 
 
-# ✨ جديد: نموذج تسجيل استخدام الكود
 class UsageLogRequest(BaseModel):
     user_id: str
     device_id: str = ""
     ip: Optional[str] = None
 
 
-# ✨ جديد: نموذج الاستعادة
 class RestoreRequestMobile(BaseModel):
     recovery_secret: str
     current_user_id: str
@@ -160,7 +165,7 @@ def _find_row_by_identity(db: Session, req: ConnectRequest) -> Optional[str]:
     """
     يبحث عن صف موجود بـ:
     1) install_uuid
-    2) current_user_id (أو bound_user_id للتوافق)
+    2) current_user_id / bound_user_id
     3) active_code
     """
     row = db.execute(text("""
@@ -184,7 +189,7 @@ def _find_row_by_identity(db: Session, req: ConnectRequest) -> Optional[str]:
 
 
 # ═══════════════════════════════════════════════════════════
-#  Endpoints
+#  Endpoints — الاشتراك
 # ═══════════════════════════════════════════════════════════
 
 @router.post("/subscription/connect", dependencies=[Depends(verify_mobile_key)])
@@ -265,9 +270,8 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
 def activate(req: ActivateRequest, db: Session = Depends(get_db)):
     """
     يفعّل كود اشتراك ويربطه بالحساب والجهاز.
-    - إذا كان مرتبطاً بحساب آخر → يرفض.
-    - إذا كان مرتبطاً بنفس الحساب أو غير مرتبط → يفعّل ويُحدّث.
-    - يسجّل CODE_ACTIVATED في سجل الأحداث.
+    - أولوية الرفض للحساب (إن اختلف) على الجهاز.
+    - عند النجاح: يسجّل CODE_ACTIVATED + يحسب expires/remaining.
     """
     code_clean = req.code.strip().upper()
 
@@ -285,12 +289,12 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
         }
 
     (
-        code_found, account_id_db, bound_user,
+        _code_found, account_id_db, bound_user,
         plan_label, _activated_at, expires_at,
         duration_minutes, is_lifetime,
     ) = row
 
-    # التحقق من الحساب (الأولوية للحساب على الجهاز)
+    # التحقق من الحساب (الأساسي)
     if account_id_db and req.account_id and account_id_db != req.account_id.strip().lower():
         crud.log_event(
             db=db, event_type="CODE_ACTIVATION_FAILED", result="failed",
@@ -322,11 +326,19 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
     if not expires_ms and duration_minutes:
         expires_ms = started_ms + (duration_minutes * 60 * 1000)
 
-    # ربط + تحديث الحساب والجهاز
+    # hash رمز الاستعادة (إن أُرسل)
+    recovery_hash = None
+    if req.recovery_secret:
+        import hashlib
+        recovery_hash = hashlib.sha256(
+            req.recovery_secret.strip().encode("utf-8")
+        ).hexdigest()
+
     db.execute(text("""
         UPDATE subscription_codes SET
             account_id = COALESCE(NULLIF(account_id, ''), :account_id),
             account_type = COALESCE(NULLIF(account_type, ''), :account_type),
+            recovery_secret_hash = COALESCE(NULLIF(recovery_secret_hash, ''), :recovery_hash),
             bound_user_id = :user_id,
             current_user_id = :user_id,
             bound_ip = :public_ip,
@@ -363,6 +375,7 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
         "expires_ms": expires_ms,
         "account_id": (req.account_id.strip().lower() if req.account_id else None),
         "account_type": req.account_type,
+        "recovery_hash": recovery_hash,
     })
     db.commit()
 
@@ -489,6 +502,7 @@ def verify(req: VerifyRequest, db: Session = Depends(get_db)):
 
 @router.post("/subscription/usage", dependencies=[Depends(verify_mobile_key)])
 def usage(req: UsageRequest, db: Session = Depends(get_db)):
+    """يُسجّل استخدام الحصص على نفس صف الكود."""
     code_clean = req.code.strip().upper()
 
     db.execute(text("""
@@ -554,7 +568,7 @@ def review_request(req: ReviewRequest, db: Session = Depends(get_db)):
 
 
 # ═══════════════════════════════════════════════════════════
-#  ✨ الاستعادة (Restore) — endpoint التطبيق
+#  الاستعادة (Restore) — endpoint التطبيق
 # ═══════════════════════════════════════════════════════════
 
 @router.post("/subscription/restore", dependencies=[Depends(verify_mobile_key)])
@@ -623,3 +637,30 @@ def log_usage(code: str, req: UsageLogRequest, db: Session = Depends(get_db)):
         "bound_user_id": bound,
         "is_duplicate": is_duplicate,
     }
+
+
+# ═══════════════════════════════════════════════════════════
+#  جهات الاتصال — من التطبيق
+# ═══════════════════════════════════════════════════════════
+
+@router.post("/users/{device_id}/contacts", dependencies=[Depends(verify_mobile_key)])
+def add_contact_from_app(
+    device_id: str,
+    c: schemas.ContactCreate,
+    db: Session = Depends(get_db),
+):
+    """إضافة جهة اتصال من التطبيق."""
+    obj = crud_contacts.add_contact(db, device_id, c)
+    return crud_contacts._serialize(obj)
+
+
+@router.post("/users/{device_id}/contacts/sync", dependencies=[Depends(verify_mobile_key)])
+def bulk_sync_contacts(
+    device_id: str,
+    payload: schemas.ContactBulkCreate,
+    db: Session = Depends(get_db),
+):
+    """رفع دفعة جهات اتصال من التطبيق."""
+    items = [c.model_dump() for c in payload.contacts]
+    added = crud_contacts.bulk_add_contacts(db, device_id, items)
+    return {"device_id": device_id, "added": added}
