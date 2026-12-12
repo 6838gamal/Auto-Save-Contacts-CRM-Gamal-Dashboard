@@ -7,11 +7,11 @@ from . import models, schemas
 
 
 # ============================================================
-# الاشتراكات (Subscriptions) — CRUD كامل
+# الاشتراكات — CRUD
 # ============================================================
 
 def get_subscriptions(db: Session, skip: int = 0, limit: int = 1000):
-    """النسخة القديمة (ORM) — تُبقي للتوافق مع أي كود قديم."""
+    """النسخة القديمة (ORM) — للتوافق."""
     return (
         db.query(models.Subscription)
         .order_by(models.Subscription.created_at.desc())
@@ -23,8 +23,7 @@ def get_subscriptions(db: Session, skip: int = 0, limit: int = 1000):
 
 def get_subscriptions_full(db: Session, skip: int = 0, limit: int = 1000):
     """
-    النسخة الكاملة: ترجع كل الأعمدة (بما فيها حقول الحساب والجهاز)
-    + آخر جهاز استخدم الكود (last_used_user_id) لكشف التكرار.
+    النسخة الكاملة: ترجع كل الأعمدة + آخر جهاز استخدم الكود.
     """
     has_log = _table_exists(db, "code_usage_logs")
 
@@ -64,7 +63,7 @@ def get_subscriptions_full(db: Session, skip: int = 0, limit: int = 1000):
 
 
 def get_subscription(db: Session, code: str):
-    """جلب كود اشتراك بواسطة الكود (المفتاح الأساسي)."""
+    """جلب كود اشتراك بالكود (PK)."""
     return (
         db.query(models.Subscription)
         .filter(models.Subscription.code == code.strip().upper())
@@ -73,7 +72,7 @@ def get_subscription(db: Session, code: str):
 
 
 def get_subscription_by_account(db: Session, account_id: str):
-    """جلب اشتراك بواسطة account_id (المرجع الثابت للاستعادة)."""
+    """جلب اشتراك بواسطة account_id (المرجع الثابت)."""
     return (
         db.query(models.Subscription)
         .filter(models.Subscription.account_id == account_id.strip().lower())
@@ -92,7 +91,7 @@ def get_subscription_by_recovery_hash(db: Session, recovery_secret_hash: str):
 
 
 def get_subscription_by_current_user(db: Session, current_user_id: str):
-    """جلب اشتراك نشط مرتبط بالمعرف الحالي."""
+    """جلب اشتراك نشط بالمعرف الحالي."""
     return (
         db.query(models.Subscription)
         .filter(models.Subscription.current_user_id == current_user_id)
@@ -103,14 +102,13 @@ def get_subscription_by_current_user(db: Session, current_user_id: str):
 
 def is_subscription_active(db: Session, current_user_id: str) -> bool:
     """
-    التحقق الموحّد من صلاحية الاشتراك:
+    التحقق الموحّد:
     - account_status == 'active'
-    - subscription_expires_at > now (أو expires_at للتوافق)
+    - subscription_expires_at > now (أو expires_at)
     - is_subscribed و is_active
     """
     sub = get_subscription_by_current_user(db, current_user_id)
     if not sub:
-        # توافق مع القديم
         sub = get_subscription_by_user(db, current_user_id)
     if not sub:
         return False
@@ -181,7 +179,7 @@ def delete_subscription(db: Session, code: str):
 
 
 def get_subscription_by_user(db: Session, user_id: str):
-    """توافق: جلب اشتراك نشط مرتبط بجهاز (bound_user_id أو current_user_id)."""
+    """توافق: جلب اشتراك نشط بالجهاز (bound أو current)."""
     return (
         db.query(models.Subscription)
         .filter(
@@ -235,7 +233,7 @@ def rename_subscription_code(db: Session, old_code: str, new_code: str):
 
 
 # ============================================================
-# سجل الأحداث (code_usage_logs) — موسّع
+# سجل الأحداث — موحّد (بدون جدول جديد)
 # ============================================================
 
 def log_event(
@@ -254,9 +252,7 @@ def log_event(
     expires_at: int = None,
     metadata: dict = None,
 ):
-    """
-    يسجّل أي حدث في code_usage_logs — بدون جدول جديد.
-    """
+    """يسجّل أي حدث في code_usage_logs."""
     if not _table_exists(db, "code_usage_logs"):
         return None
     try:
@@ -377,17 +373,24 @@ def get_usage_logs(db: Session, code: str = None, account_id: str = None, limit:
 
 
 # ============================================================
-# الاستعادة (Restore)
+# الاستعادة
 # ============================================================
 
-def restore_by_secret(db: Session, recovery_secret: str, current_user_id: str,
-                       android_id: str = None, install_uuid: str = None,
-                       device_model: str = None, os_version: str = None,
-                       network_type: str = None, local_ip: str = None,
-                       public_ip: str = None):
+def restore_by_secret(
+    db: Session,
+    recovery_secret: str,
+    current_user_id: str,
+    android_id: str = None,
+    install_uuid: str = None,
+    device_model: str = None,
+    os_version: str = None,
+    network_type: str = None,
+    local_ip: str = None,
+    public_ip: str = None,
+):
     """
-    منطق الاستعادة الكامل:
-    1) hash الرمز → البحث بالـ recovery_secret_hash
+    استعادة الحساب:
+    1) hash → البحث بالـ recovery_secret_hash
     2) غير موجود → RESTORE_FAILED
     3) current_user_id مطابق → RESTORE_ALREADY_ACTIVE
     4) مختلف → RESTORE_SUCCESS + ACCOUNT_SUSPENDED + تحديث المعرف
@@ -396,14 +399,12 @@ def restore_by_secret(db: Session, recovery_secret: str, current_user_id: str,
     sub = get_subscription_by_recovery_hash(db, secret_hash)
 
     if not sub:
-        # سجّل فشلاً عاماً (بدون account_id)
         log_event(
             db=db, event_type="RESTORE_FAILED", result="failed",
             message="رمز استعادة غير صحيح", used_by_user_id=current_user_id,
         )
         return {"status": "not_found", "message": "رمز الاستعادة غير صحيح"}
 
-    # مطابق → لا حاجة للاستعادة
     if sub.current_user_id and sub.current_user_id == current_user_id:
         log_event(
             db=db, event_type="RESTORE_ALREADY_ACTIVE", result="info",
@@ -418,7 +419,6 @@ def restore_by_secret(db: Session, recovery_secret: str, current_user_id: str,
             "account_status": sub.account_status,
         }
 
-    # مختلف → استعادة
     now_ms = int(datetime.utcnow().timestamp() * 1000)
     old_user_id = sub.current_user_id or sub.bound_user_id
 
@@ -488,6 +488,52 @@ def reactivate_account(db: Session, account_id: str):
         used_by_user_id=sub.current_user_id,
     )
     return sub
+
+
+# ============================================================
+# التصدير
+# ============================================================
+
+def export_subscriptions_rows(db: Session, codes: list = None):
+    """
+    تصدير صفوف الاشتراكات:
+    - codes محددة → تلك الأكواد فقط
+    - codes=None → الكل
+    """
+    if codes:
+        code_list = [c.strip().upper() for c in codes if c.strip()]
+        subs = [get_subscription(db, c) for c in code_list]
+        subs = [s for s in subs if s]
+        return [{
+            "code": s.code,
+            "plan_label": s.plan_label,
+            "account_id": s.account_id,
+            "account_type": s.account_type,
+            "user_fullname": s.user_fullname,
+            "current_user_id": s.current_user_id,
+            "bound_user_id": s.bound_user_id,
+            "account_status": s.account_status,
+            "restore_count": s.restore_count,
+            "last_restored_at": s.last_restored_at,
+            "subscription_started_at": s.subscription_started_at,
+            "subscription_expires_at": s.subscription_expires_at,
+            "remaining_minutes": s.remaining_minutes,
+            "device_model": s.device_model,
+            "os_version": s.os_version,
+            "public_ip": s.public_ip,
+            "local_ip": s.local_ip,
+            "network_type": s.network_type,
+            "location_info": s.location_info,
+            "used_contacts": s.used_contacts,
+            "max_contacts": s.max_contacts,
+            "first_seen": s.first_seen.isoformat() if s.first_seen else None,
+            "last_seen": s.last_seen.isoformat() if s.last_seen else None,
+            "install_uuid": s.install_uuid,
+            "app_version": s.app_version,
+            "expires_at": s.expires_at,
+            "is_active": s.is_active,
+        } for s in subs]
+    return get_subscriptions_full(db, skip=0, limit=100000)
 
 
 # ============================================================
@@ -633,7 +679,7 @@ def get_ips_for_device(db: Session, device_id: str, limit: int = 20):
 # ============================================================
 
 def _hash_secret(secret: str) -> str:
-    """SHA-256 للرمز. أضف salt إذا أردت (ثابت في الإعدادات)."""
+    """SHA-256 للرمز. أضف salt ثابتاً في الإعدادات إن أردت."""
     return hashlib.sha256(secret.strip().encode("utf-8")).hexdigest()
 
 
