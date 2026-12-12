@@ -1,6 +1,8 @@
 from sqlalchemy.orm import Session
 from sqlalchemy import text, func
 from datetime import datetime
+import hashlib
+import json
 from . import models, schemas
 
 
@@ -21,11 +23,8 @@ def get_subscriptions(db: Session, skip: int = 0, limit: int = 1000):
 
 def get_subscriptions_full(db: Session, skip: int = 0, limit: int = 1000):
     """
-    النسخة الكاملة: ترجع كل الأعمدة (بما فيها حقول الجهاز)
+    النسخة الكاملة: ترجع كل الأعمدة (بما فيها حقول الحساب والجهاز)
     + آخر جهاز استخدم الكود (last_used_user_id) لكشف التكرار.
-
-    تعمل مع أو بدون جدول code_usage_logs — إن لم يوجد،
-    يُعاد last_used_user_id = None لكل صف.
     """
     has_log = _table_exists(db, "code_usage_logs")
 
@@ -41,6 +40,7 @@ def get_subscriptions_full(db: Session, skip: int = 0, limit: int = 1000):
                 INNER JOIN (
                     SELECT code, MAX(id) AS max_id
                     FROM code_usage_logs
+                    WHERE code IS NOT NULL
                     GROUP BY code
                 ) m ON cul.code = m.code AND cul.id = m.max_id
             ) lul ON sc.code = lul.code
@@ -50,7 +50,6 @@ def get_subscriptions_full(db: Session, skip: int = 0, limit: int = 1000):
         rows = db.execute(sql, {"skip": skip, "limit": limit}).fetchall()
         return [_serialize_full_row(r) for r in rows]
 
-    # fallback: بدون جدول الاستخدامات
     sql = text(f"""
         SELECT {_DEVICE_COLUMNS_SQL}
         FROM subscription_codes
@@ -73,10 +72,67 @@ def get_subscription(db: Session, code: str):
     )
 
 
+def get_subscription_by_account(db: Session, account_id: str):
+    """جلب اشتراك بواسطة account_id (المرجع الثابت للاستعادة)."""
+    return (
+        db.query(models.Subscription)
+        .filter(models.Subscription.account_id == account_id.strip().lower())
+        .order_by(models.Subscription.updated_at.desc())
+        .first()
+    )
+
+
+def get_subscription_by_recovery_hash(db: Session, recovery_secret_hash: str):
+    """جلب اشتراك بواسطة hash رمز الاستعادة."""
+    return (
+        db.query(models.Subscription)
+        .filter(models.Subscription.recovery_secret_hash == recovery_secret_hash)
+        .first()
+    )
+
+
+def get_subscription_by_current_user(db: Session, current_user_id: str):
+    """جلب اشتراك نشط مرتبط بالمعرف الحالي."""
+    return (
+        db.query(models.Subscription)
+        .filter(models.Subscription.current_user_id == current_user_id)
+        .order_by(models.Subscription.updated_at.desc())
+        .first()
+    )
+
+
+def is_subscription_active(db: Session, current_user_id: str) -> bool:
+    """
+    التحقق الموحّد من صلاحية الاشتراك:
+    - account_status == 'active'
+    - subscription_expires_at > now (أو expires_at للتوافق)
+    - is_subscribed و is_active
+    """
+    sub = get_subscription_by_current_user(db, current_user_id)
+    if not sub:
+        # توافق مع القديم
+        sub = get_subscription_by_user(db, current_user_id)
+    if not sub:
+        return False
+    if sub.account_status and sub.account_status != "active":
+        return False
+    if not sub.is_subscribed or not sub.is_active:
+        return False
+    now_ms = int(datetime.utcnow().timestamp() * 1000)
+    expires = sub.subscription_expires_at or sub.expires_at
+    if sub.is_lifetime:
+        return True
+    if expires is None:
+        return False
+    return int(expires) > now_ms
+
+
 def create_subscription(db: Session, sub: schemas.SubscriptionCreate):
     data = sub.model_dump()
     if data.get("code"):
         data["code"] = data["code"].strip().upper()
+    if data.get("account_id"):
+        data["account_id"] = data["account_id"].strip().lower()
     if not data.get("plan_label"):
         data["plan_label"] = "اشتراك سنوي"
     if not data.get("duration_minutes"):
@@ -89,14 +145,14 @@ def create_subscription(db: Session, sub: schemas.SubscriptionCreate):
 
 
 def update_subscription(db: Session, code: str, sub: schemas.SubscriptionUpdate):
-    """
-    تحديث جزئي — يستخدم exclude_unset لتفادي تصفير الحقول غير المرسلة.
-    """
+    """تحديث جزئي — exclude_unset لتفادي تصفير الحقول غير المرسلة."""
     db_sub = get_subscription(db, code)
     if not db_sub:
         return None
     data = sub.model_dump(exclude_unset=True)
-    data.pop("code", None)  # الكود لا يُعدّل من هنا (استخدم regenerate بدلاً)
+    data.pop("code", None)
+    if "account_id" in data and data["account_id"]:
+        data["account_id"] = data["account_id"].strip().lower()
     for key, value in data.items():
         setattr(db_sub, key, value)
     db_sub.updated_at = datetime.utcnow()
@@ -106,12 +162,9 @@ def update_subscription(db: Session, code: str, sub: schemas.SubscriptionUpdate)
 
 
 def delete_subscription(db: Session, code: str):
-    """
-    حذف اشتراك + سجلات استخدامه (يدوياً إن لم يكن CASCADE مفعّلاً).
-    """
+    """حذف اشتراك + سجلات استخدامه."""
     db_sub = get_subscription(db, code)
     if db_sub:
-        # احذف سجلات الاستخدام أولاً (آمن حتى لو لم يوجد الجدول)
         try:
             db.execute(
                 text("DELETE FROM code_usage_logs WHERE code = :code"),
@@ -128,11 +181,12 @@ def delete_subscription(db: Session, code: str):
 
 
 def get_subscription_by_user(db: Session, user_id: str):
-    """جلب اشتراك نشط مرتبط بجهاز معيّن."""
+    """توافق: جلب اشتراك نشط مرتبط بجهاز (bound_user_id أو current_user_id)."""
     return (
         db.query(models.Subscription)
         .filter(
-            models.Subscription.bound_user_id == user_id,
+            (models.Subscription.bound_user_id == user_id)
+            | (models.Subscription.current_user_id == user_id),
             models.Subscription.is_subscribed == True,
             models.Subscription.is_active == True,
         )
@@ -142,19 +196,13 @@ def get_subscription_by_user(db: Session, user_id: str):
 
 
 # ============================================================
-# إعادة توليد كود اشتراك — تغيير المفتاح الأساسي في نفس السجل
+# إعادة توليد كود اشتراك
 # ============================================================
 
 def rename_subscription_code(db: Session, old_code: str, new_code: str):
-    """
-    يغيّر كود الاشتراك مع الحفاظ على كل الحقول (بما فيها المفتاح الأساسي)
-    + ينقل سجلات الاستخدام إلى الكود الجديد إن وُجد جدولها.
-    يعيد السجل المحدّث أو None إن لم يوجد القديم/تكرر الجديد.
-    """
     old_code = old_code.strip().upper()
     new_code = new_code.strip().upper()
 
-    # التأكد من عدم وجود الكود الجديد مسبقًا
     exists = (
         db.query(models.Subscription)
         .filter(models.Subscription.code == new_code)
@@ -167,7 +215,6 @@ def rename_subscription_code(db: Session, old_code: str, new_code: str):
     if not db_sub:
         return None
 
-    # انقل سجلات الاستخدام (إن وُجد الجدول)
     if _table_exists(db, "code_usage_logs"):
         try:
             db.execute(
@@ -176,7 +223,6 @@ def rename_subscription_code(db: Session, old_code: str, new_code: str):
             )
         except Exception:
             db.rollback()
-            # أعد الجلب بعد rollback
             db_sub = get_subscription(db, old_code)
             if not db_sub:
                 return None
@@ -189,8 +235,55 @@ def rename_subscription_code(db: Session, old_code: str, new_code: str):
 
 
 # ============================================================
-# سجل استخدامات الأكواد (لكشف التكرار)
+# سجل الأحداث (code_usage_logs) — موسّع
 # ============================================================
+
+def log_event(
+    db: Session,
+    event_type: str,
+    result: str,
+    message: str,
+    account_id: str = None,
+    code: str = None,
+    used_by_user_id: str = None,
+    used_ip: str = None,
+    device_model: str = None,
+    network_type: str = None,
+    duration_minutes: int = None,
+    remaining_minutes: int = None,
+    expires_at: int = None,
+    metadata: dict = None,
+):
+    """
+    يسجّل أي حدث في code_usage_logs — بدون جدول جديد.
+    """
+    if not _table_exists(db, "code_usage_logs"):
+        return None
+    try:
+        log = models.CodeUsageLog(
+            code=(code.strip().upper() if code else None),
+            account_id=(account_id.strip().lower() if account_id else None),
+            event_type=event_type,
+            result=result,
+            message=message,
+            used_by_user_id=used_by_user_id,
+            used_ip=used_ip,
+            device_model=device_model,
+            network_type=network_type,
+            duration_minutes=duration_minutes,
+            remaining_minutes=remaining_minutes,
+            expires_at=expires_at,
+            metadata_json=json.dumps(metadata, ensure_ascii=False) if metadata else None,
+            used_at=datetime.utcnow(),
+        )
+        db.add(log)
+        db.commit()
+        db.refresh(log)
+        return log
+    except Exception:
+        db.rollback()
+        return None
+
 
 def log_code_usage(
     db: Session,
@@ -199,32 +292,26 @@ def log_code_usage(
     used_ip: str = None,
 ):
     """
-    يسجّل استخدام الكود من جهاز.
-    يعيد dict فيه is_duplicate لو كان الجهاز مختلف عن bound_user_id.
-    يعيد None إذا لم يوجد الكود.
+    توافق مع القديم: يسجّل CODE_ACTIVATED ويُعيد is_duplicate.
     """
     code = code.strip().upper()
     sub = get_subscription(db, code)
     if not sub:
         return None
 
-    # إن لم يوجد جدول السجلات، لا نفشل — نعيد النتيجة بدون تسجيل
-    if _table_exists(db, "code_usage_logs"):
-        try:
-            log = models.CodeUsageLog(
-                code=code,
-                used_by_user_id=used_by_user_id,
-                used_ip=used_ip,
-                used_at=datetime.utcnow(),
-            )
-            db.add(log)
-            db.commit()
-        except Exception:
-            db.rollback()
-
     is_duplicate = (
         bool(sub.bound_user_id)
         and str(sub.bound_user_id) != str(used_by_user_id)
+    )
+    log_event(
+        db=db,
+        event_type="CODE_ACTIVATED",
+        result="success",
+        message="تفعيل كود (توافق قديم)",
+        account_id=sub.account_id,
+        code=code,
+        used_by_user_id=used_by_user_id,
+        used_ip=used_ip,
     )
     return {
         "code": code,
@@ -235,7 +322,6 @@ def log_code_usage(
 
 
 def get_last_used_user_id(db: Session, code: str):
-    """آخر جهاز استخدم الكود (أو None)."""
     if not _table_exists(db, "code_usage_logs"):
         return None
     try:
@@ -254,34 +340,160 @@ def get_last_used_user_id(db: Session, code: str):
         return None
 
 
-def get_usage_logs(db: Session, code: str, limit: int = 50):
-    """كل سجلات استخدام كود معيّن (للعرض التفصيلي إن احتجت)."""
+def get_usage_logs(db: Session, code: str = None, account_id: str = None, limit: int = 50):
+    """سجلات الأحداث — بالكود أو بالحساب."""
     if not _table_exists(db, "code_usage_logs"):
         return []
     try:
-        rows = db.execute(
-            text("""
-                SELECT id, code, used_by_user_id, used_ip, used_at
-                FROM code_usage_logs
-                WHERE code = :code
-                ORDER BY id DESC
-                LIMIT :limit
-            """),
-            {"code": code.strip().upper(), "limit": limit},
-        ).fetchall()
+        if account_id:
+            rows = db.execute(
+                text("""
+                    SELECT id, code, account_id, event_type, result, used_by_user_id,
+                           used_ip, device_model, network_type, duration_minutes,
+                           remaining_minutes, expires_at, message, metadata_json, used_at
+                    FROM code_usage_logs
+                    WHERE account_id = :account_id
+                    ORDER BY id DESC
+                    LIMIT :limit
+                """),
+                {"account_id": account_id.strip().lower(), "limit": limit},
+            ).fetchall()
+        else:
+            rows = db.execute(
+                text("""
+                    SELECT id, code, account_id, event_type, result, used_by_user_id,
+                           used_ip, device_model, network_type, duration_minutes,
+                           remaining_minutes, expires_at, message, metadata_json, used_at
+                    FROM code_usage_logs
+                    WHERE code = :code
+                    ORDER BY id DESC
+                    LIMIT :limit
+                """),
+                {"code": (code or "").strip().upper(), "limit": limit},
+            ).fetchall()
         return [_serialize_full_row(r) for r in rows]
     except Exception:
         return []
 
 
 # ============================================================
-# الأجهزة / المستخدمون — جلب كافة البيانات دون شروط
-# ============================================================
-# ملاحظة: لا يوجد جدول مستخدمين منفصل، لذا نجلب كل الصفوف
-# من subscription_codes ونعيد كل بياناتها بما فيها بيانات الجهاز.
+# الاستعادة (Restore)
 # ============================================================
 
-# ── قائمة الأعمدة (مركزية — تُستخدم في كل الاستعلامات) ──
+def restore_by_secret(db: Session, recovery_secret: str, current_user_id: str,
+                       android_id: str = None, install_uuid: str = None,
+                       device_model: str = None, os_version: str = None,
+                       network_type: str = None, local_ip: str = None,
+                       public_ip: str = None):
+    """
+    منطق الاستعادة الكامل:
+    1) hash الرمز → البحث بالـ recovery_secret_hash
+    2) غير موجود → RESTORE_FAILED
+    3) current_user_id مطابق → RESTORE_ALREADY_ACTIVE
+    4) مختلف → RESTORE_SUCCESS + ACCOUNT_SUSPENDED + تحديث المعرف
+    """
+    secret_hash = _hash_secret(recovery_secret)
+    sub = get_subscription_by_recovery_hash(db, secret_hash)
+
+    if not sub:
+        # سجّل فشلاً عاماً (بدون account_id)
+        log_event(
+            db=db, event_type="RESTORE_FAILED", result="failed",
+            message="رمز استعادة غير صحيح", used_by_user_id=current_user_id,
+        )
+        return {"status": "not_found", "message": "رمز الاستعادة غير صحيح"}
+
+    # مطابق → لا حاجة للاستعادة
+    if sub.current_user_id and sub.current_user_id == current_user_id:
+        log_event(
+            db=db, event_type="RESTORE_ALREADY_ACTIVE", result="info",
+            message="المعرف مطابق — لا حاجة للاستعادة",
+            account_id=sub.account_id, code=sub.code,
+            used_by_user_id=current_user_id,
+        )
+        return {
+            "status": "already_active",
+            "message": "حسابك سليم ونشط على هذا الجهاز — لا حاجة للاستعادة",
+            "account_id": sub.account_id,
+            "account_status": sub.account_status,
+        }
+
+    # مختلف → استعادة
+    now_ms = int(datetime.utcnow().timestamp() * 1000)
+    old_user_id = sub.current_user_id or sub.bound_user_id
+
+    sub.current_user_id = current_user_id
+    if not sub.bound_user_id:
+        sub.bound_user_id = current_user_id
+    sub.account_status = "suspended"
+    sub.suspended_at = now_ms
+    sub.restore_requested_at = now_ms
+    sub.last_restored_at = now_ms
+    sub.restore_count = (sub.restore_count or 0) + 1
+    sub.android_id = android_id or sub.android_id
+    sub.install_uuid = install_uuid or sub.install_uuid
+    sub.device_model = device_model or sub.device_model
+    sub.os_version = os_version or sub.os_version
+    sub.network_type = network_type or sub.network_type
+    sub.local_ip = local_ip or sub.local_ip
+    sub.public_ip = public_ip or sub.public_ip
+    sub.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(sub)
+
+    log_event(
+        db=db, event_type="RESTORE_SUCCESS", result="success",
+        message="استعادة من جهاز جديد — الحساب موقوف بانتظار التأكيد",
+        account_id=sub.account_id, code=sub.code,
+        used_by_user_id=current_user_id, used_ip=public_ip,
+        device_model=device_model, network_type=network_type,
+        remaining_minutes=sub.remaining_minutes,
+        expires_at=sub.subscription_expires_at or sub.expires_at,
+        metadata={"oldUserId": old_user_id, "newUserId": current_user_id,
+                  "restoreCount": sub.restore_count},
+    )
+    log_event(
+        db=db, event_type="ACCOUNT_SUSPENDED", result="blocked",
+        message="الحساب موقوف بانتظار موافقة الدعم",
+        account_id=sub.account_id, code=sub.code,
+        used_by_user_id=current_user_id,
+    )
+
+    return {
+        "status": "restored",
+        "message": "تم إيقاف الحساب وتحديث المعرف. جارٍ تحويلك إلى واتساب.",
+        "account_id": sub.account_id,
+        "account_status": sub.account_status,
+        "restore_count": sub.restore_count,
+        "whatsapp_message": _build_whatsapp_message(
+            sub, old_user_id, current_user_id, device_model
+        ),
+    }
+
+
+def reactivate_account(db: Session, account_id: str):
+    """إعادة تفعيل الحساب يدوياً بعد موافقة الدعم."""
+    sub = get_subscription_by_account(db, account_id)
+    if not sub:
+        return None
+    sub.account_status = "active"
+    sub.suspended_at = None
+    sub.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(sub)
+    log_event(
+        db=db, event_type="ACCOUNT_REACTIVATED", result="success",
+        message="أُعيد تفعيل الحساب بعد المراجعة",
+        account_id=sub.account_id, code=sub.code,
+        used_by_user_id=sub.current_user_id,
+    )
+    return sub
+
+
+# ============================================================
+# الأجهزة / المستخدمون
+# ============================================================
+
 _DEVICE_COLUMNS_SQL = """
     code,
     plan_label,
@@ -292,9 +504,20 @@ _DEVICE_COLUMNS_SQL = """
     duration_minutes,
     max_contacts,
     used_contacts,
-    bound_user_id,
-    bound_ip,
+    account_id,
+    account_type,
     user_fullname,
+    bound_user_id,
+    current_user_id,
+    bound_ip,
+    account_status,
+    suspended_at,
+    restore_requested_at,
+    last_restored_at,
+    restore_count,
+    subscription_started_at,
+    subscription_expires_at,
+    remaining_minutes,
     activated_at,
     expires_at,
     notes,
@@ -318,7 +541,6 @@ _DEVICE_COLUMNS_SQL = """
     last_seen
 """
 
-# نسخة مع بادئة sc. (تُستخدم في JOIN)
 _COLUMNS_PREFIXED = ", ".join(
     f"sc.{col.strip()}"
     for col in _DEVICE_COLUMNS_SQL.split(",")
@@ -327,10 +549,6 @@ _COLUMNS_PREFIXED = ", ".join(
 
 
 def get_devices(db: Session, skip: int = 0, limit: int = 500):
-    """
-    جلب كافة البيانات من جدول subscription_codes (بدون أي شرط).
-    يعيد كل صف بكل أعمدته بما فيها بيانات الجهاز.
-    """
     sql = text(f"""
         SELECT {_DEVICE_COLUMNS_SQL}
         FROM subscription_codes
@@ -342,14 +560,13 @@ def get_devices(db: Session, skip: int = 0, limit: int = 500):
 
 
 def get_device(db: Session, device_id: str):
-    """
-    جلب صف واحد بواسطة bound_user_id أو install_uuid أو code.
-    """
     sql = text(f"""
         SELECT {_DEVICE_COLUMNS_SQL}
         FROM subscription_codes
-        WHERE bound_user_id = :device_id
+        WHERE current_user_id = :device_id
+           OR bound_user_id = :device_id
            OR install_uuid = :device_id
+           OR account_id = :device_id
            OR code = :device_id
         ORDER BY updated_at DESC
         LIMIT 1
@@ -359,17 +576,16 @@ def get_device(db: Session, device_id: str):
 
 
 def search_devices(db: Session, query: str, limit: int = 50):
-    """
-    البحث في كافة الصفوف بالكود أو bound_user_id أو IP
-    أو اسم الجهاز أو الـ install_uuid أو android_id.
-    """
     q = f"%{query.strip()}%"
     sql = text(f"""
         SELECT {_DEVICE_COLUMNS_SQL}
         FROM subscription_codes
         WHERE
             code ILIKE :q
+            OR account_id ILIKE :q
+            OR user_fullname ILIKE :q
             OR bound_user_id ILIKE :q
+            OR current_user_id ILIKE :q
             OR bound_ip ILIKE :q
             OR device_model ILIKE :q
             OR public_ip ILIKE :q
@@ -377,7 +593,6 @@ def search_devices(db: Session, query: str, limit: int = 50):
             OR install_uuid ILIKE :q
             OR android_id ILIKE :q
             OR os_version ILIKE :q
-            OR user_fullname ILIKE :q
         ORDER BY COALESCE(last_seen, updated_at) DESC
         LIMIT :limit
     """)
@@ -386,10 +601,6 @@ def search_devices(db: Session, query: str, limit: int = 50):
 
 
 def get_ips_for_device(db: Session, device_id: str, limit: int = 20):
-    """
-    جلب عناوين IP المرتبطة بجهاز معيّن (من كل صفوفه).
-    يبحث في bound_ip و public_ip.
-    """
     rows = (
         db.query(
             models.Subscription.bound_ip,
@@ -397,7 +608,8 @@ def get_ips_for_device(db: Session, device_id: str, limit: int = 20):
             func.max(models.Subscription.updated_at).label("last_seen"),
         )
         .filter(
-            models.Subscription.bound_user_id == device_id,
+            (models.Subscription.current_user_id == device_id)
+            | (models.Subscription.bound_user_id == device_id),
         )
         .group_by(
             models.Subscription.bound_ip,
@@ -420,11 +632,32 @@ def get_ips_for_device(db: Session, device_id: str, limit: int = 20):
 # دوال مساعدة
 # ============================================================
 
+def _hash_secret(secret: str) -> str:
+    """SHA-256 للرمز. أضف salt إذا أردت (ثابت في الإعدادات)."""
+    return hashlib.sha256(secret.strip().encode("utf-8")).hexdigest()
+
+
+def _build_whatsapp_message(sub, old_user_id: str, new_user_id: str,
+                             device_model: str) -> str:
+    expires = sub.subscription_expires_at or sub.expires_at
+    remaining = sub.remaining_minutes
+    lines = [
+        "🔐 طلب إعادة تفعيل اشتراك",
+        "─────────────────",
+        f"📧 الحساب: {sub.account_id} ({sub.account_type or '—'})",
+        f"🆔 المعرف القديم: {old_user_id or '—'}",
+        f"🆔 المعرف الجديد: {new_user_id}",
+        f"📱 الجهاز الحالي: {device_model or sub.device_model or '—'}",
+        f"⏳ المتبقي: {remaining if remaining is not None else '—'} دقيقة",
+        f"📅 الانتهاء: {expires if expires else '—'}",
+        "─────────────────",
+        "تم إيقاف الحساب مؤقتاً بانتظار موافقتكم على إعادة التفعيل.",
+        "الرجاء تأكيد إعادة التفعيل لهذا المعرف.",
+    ]
+    return "\n".join(lines)
+
+
 def _serialize_full_row(row) -> dict:
-    """
-    تحويل صف SQLAlchemy Row إلى قاموس يحتوي كل الأعمدة.
-    يدعم القيم الناقصة والتواريخ (datetime → ISO string).
-    """
     if row is None:
         return {}
     m = dict(row._mapping)
@@ -435,10 +668,6 @@ def _serialize_full_row(row) -> dict:
 
 
 def _table_exists(db: Session, table_name: str) -> bool:
-    """
-    يتحقق من وجود جدول (PostgreSQL عبر to_regclass).
-    يعيد False بأمان إن فشل الاستعلام.
-    """
     try:
         result = db.execute(
             text("SELECT to_regclass(:t)"),
