@@ -1,5 +1,12 @@
+# ═══════════════════════════════════════════════════════════════════
+#  main.py — النسخة الكاملة الموحّدة
+#  يشمل: المسارات العامة + مسارات اللوحة الإدارية (مدمجة)
+# ═══════════════════════════════════════════════════════════════════
+
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends, HTTPException, Request, status, Query
+from fastapi import (
+    FastAPI, Depends, HTTPException, Request, status, Query, APIRouter,
+)
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -15,6 +22,10 @@ from . import schemas, crud, crud_contacts
 from .database import get_db, init_db, check_db_connection
 from .routers import mobile_api
 
+
+# ═══════════════════════════════════════════════════════════════════
+#  Lifespan
+# ═══════════════════════════════════════════════════════════════════
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -32,9 +43,9 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
 
-# ============================================================
-# معالجات أخطاء قاعدة البيانات
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  معالجات أخطاء قاعدة البيانات
+# ═══════════════════════════════════════════════════════════════════
 
 @app.exception_handler(OperationalError)
 async def db_operational_error_handler(request: Request, exc: OperationalError):
@@ -60,9 +71,53 @@ async def db_sqlalchemy_error_handler(request: Request, exc: SQLAlchemyError):
     )
 
 
-# ============================================================
-# فحص الحالة
-# ============================================================
+@app.exception_handler(ValueError)
+async def value_error_handler(request: Request, exc: ValueError):
+    """
+    يترجم أخطاء crud (STALE_VERSION / IMMUTABLE_FIELD / already bound ...)
+    إلى HTTPException ذات رمز مناسب.
+    """
+    code = str(exc)
+    if code == "STALE_VERSION":
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={"error": "stale_version",
+                     "message": "النسخة قديمة — أعد تحميل البروفايل ثم حاول مجددًا"},
+        )
+    if code == "EXPIRY_BEFORE_START":
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={"error": "expiry_before_start",
+                     "message": "تاريخ الانتهاء يجب أن يكون بعد تاريخ البدء"},
+        )
+    if code.startswith("IMMUTABLE_FIELD:"):
+        field = code.split(":", 1)[1]
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={"error": "immutable_field",
+                     "message": f"الحقل '{field}' غير قابل للتعديل من اللوحة"},
+        )
+    if code == "INVALID_FIELD":
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={"error": "invalid_field",
+                     "message": "الحقل يجب أن يكون 'email' أو 'phone'"},
+        )
+    if "already bound" in code:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={"error": "already_bound",
+                     "message": "هذه القيمة مربوطة بحساب آخر مسبقًا"},
+        )
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content={"error": "bad_request", "message": code},
+    )
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  فحص الحالة
+# ═══════════════════════════════════════════════════════════════════
 
 @app.get("/health")
 def health():
@@ -75,18 +130,18 @@ def health():
     )
 
 
-# ============================================================
-# الصفحة الرئيسية
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  الصفحة الرئيسية
+# ═══════════════════════════════════════════════════════════════════
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
     return templates.TemplateResponse("index.html", {"request": request})
 
 
-# ============================================================
-# API — الاشتراكات
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  API — الاشتراكات
+# ═══════════════════════════════════════════════════════════════════
 
 @app.get("/api/subscriptions", response_model=List[schemas.SubscriptionResponse])
 def list_subscriptions(skip: int = 0, limit: int = 1000, db: Session = Depends(get_db)):
@@ -150,9 +205,9 @@ def delete_subscription(code: str, db: Session = Depends(get_db)):
     return {"message": f"تم حذف الكود '{code}' بنجاح"}
 
 
-# ============================================================
-# إعادة توليد كود اشتراك
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  إعادة توليد كود اشتراك
+# ═══════════════════════════════════════════════════════════════════
 
 def _generate_unique_code(db: Session, max_attempts: int = 20) -> str:
     alphabet = string.ascii_uppercase.replace("I", "").replace("O", "") + "23456789"
@@ -178,9 +233,9 @@ def regenerate_subscription_code(code: str, db: Session = Depends(get_db)):
     return updated
 
 
-# ============================================================
-# تفعيل / إيقاف سريع
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  تفعيل / إيقاف سريع
+# ═══════════════════════════════════════════════════════════════════
 
 @app.patch("/api/subscriptions/{code}/toggle", response_model=schemas.SubscriptionResponse)
 def toggle_subscription(code: str, db: Session = Depends(get_db)):
@@ -193,9 +248,9 @@ def toggle_subscription(code: str, db: Session = Depends(get_db)):
     return sub
 
 
-# ============================================================
-# تحديث الاسم الرباعي
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  تحديث الاسم الرباعي
+# ═══════════════════════════════════════════════════════════════════
 
 @app.patch("/api/subscriptions/{code}/fullname")
 def update_user_fullname(code: str, payload: dict, db: Session = Depends(get_db)):
@@ -215,9 +270,9 @@ def update_user_fullname(code: str, payload: dict, db: Session = Depends(get_db)
     return {"code": code, "user_fullname": full_name}
 
 
-# ============================================================
-# سجلات استخدام الكود / الحساب
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  سجلات استخدام الكود / الحساب
+# ═══════════════════════════════════════════════════════════════════
 
 @app.get("/api/subscriptions/{code}/usage-logs")
 def get_usage_logs(code: str, limit: int = 50, db: Session = Depends(get_db)):
@@ -241,24 +296,39 @@ def get_account_usage_logs(account_id: str, limit: int = 100, db: Session = Depe
     }
 
 
-# ============================================================
-# الاستعادة / الإيقاف / إعادة التفعيل
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  الاستعادة / الإيقاف / إعادة التفعيل
+# ═══════════════════════════════════════════════════════════════════
 
 @app.post("/api/subscriptions/restore", response_model=schemas.RestoreResponse)
 def restore_subscription(payload: schemas.RestoreRequest, db: Session = Depends(get_db)):
-    result = crud.restore_by_secret(
-        db=db,
-        recovery_secret=payload.recovery_secret,
-        current_user_id=payload.current_user_id,
-        android_id=payload.android_id,
-        install_uuid=payload.install_uuid,
-        device_model=payload.device_model,
-        os_version=payload.os_version,
-        network_type=payload.network_type,
-        local_ip=payload.local_ip,
-        public_ip=payload.public_ip,
-    )
+    """يدعم الطريقتين: recovery_code (جديد) أو recovery_secret (قديم)."""
+    if payload.recovery_code:
+        result = crud.restore_by_code(
+            db=db,
+            raw_code=payload.recovery_code,
+            current_user_id=payload.current_user_id,
+            android_id=payload.android_id,
+            install_uuid=payload.install_uuid,
+            device_model=payload.device_model,
+            os_version=payload.os_version,
+            network_type=payload.network_type,
+            local_ip=payload.local_ip,
+            public_ip=payload.public_ip,
+        )
+    else:
+        result = crud.restore_by_secret(
+            db=db,
+            recovery_secret=payload.recovery_secret,
+            current_user_id=payload.current_user_id,
+            android_id=payload.android_id,
+            install_uuid=payload.install_uuid,
+            device_model=payload.device_model,
+            os_version=payload.os_version,
+            network_type=payload.network_type,
+            local_ip=payload.local_ip,
+            public_ip=payload.public_ip,
+        )
     if result["status"] == "not_found":
         raise HTTPException(status_code=404, detail=result["message"])
     return result
@@ -289,9 +359,9 @@ def suspend_subscription(account_id: str, db: Session = Depends(get_db)):
     return sub
 
 
-# ============================================================
-# التحقق الموحّد من الصلاحية
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  التحقق الموحّد من الصلاحية
+# ═══════════════════════════════════════════════════════════════════
 
 @app.post("/api/subscriptions/check", response_model=schemas.SubscriptionCheckResponse)
 def check_subscription(payload: schemas.SubscriptionCheckRequest, db: Session = Depends(get_db)):
@@ -312,9 +382,9 @@ def check_subscription(payload: schemas.SubscriptionCheckRequest, db: Session = 
     )
 
 
-# ============================================================
-# الأجهزة
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  الأجهزة
+# ═══════════════════════════════════════════════════════════════════
 
 def _dedupe_devices(rows: list) -> list:
     seen = {}
@@ -349,7 +419,7 @@ def _dedupe_devices(rows: list) -> list:
 def list_devices(
     skip: int = 0,
     limit: int = 500,
-    q: str = Query(None, description="بحث بالمعرف/الحساب/الاسم/IP/الموديل/UUID"),
+    q: str = Query(None, description="بحث بالمعرف/الحساب/الاسم/IP/الموديل/UUID/الإيميل/الرقم"),
     db: Session = Depends(get_db),
 ):
     fetch_limit = (skip + limit) * 3
@@ -375,20 +445,18 @@ def device_ips(device_id: str, db: Session = Depends(get_db)):
     return {"device_id": device_id, "ips": crud.get_ips_for_device(db, device_id)}
 
 
-# ============================================================
-# جهات الاتصال — إدارة من لوحة الإدارة (بدون X-API-Key)
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  جهات الاتصال — إدارة
+# ═══════════════════════════════════════════════════════════════════
 
 @app.get("/api/admin/users/{device_id}/contacts")
 def admin_list_device_contacts(device_id: str, db: Session = Depends(get_db)):
-    """كل جهات الاتصال المحفوظة لجهاز معيّن."""
     contacts = crud_contacts.get_contacts_for_device(db, device_id)
     return {"device_id": device_id, "count": len(contacts), "contacts": contacts}
 
 
 @app.get("/api/admin/users/{device_id}/contacts/{contact_id}")
 def admin_get_single_contact(device_id: str, contact_id: int, db: Session = Depends(get_db)):
-    """جهة اتصال واحدة."""
     c = crud_contacts.get_contact(db, device_id, contact_id)
     if not c:
         raise HTTPException(status_code=404, detail="جهة الاتصال غير موجودة")
@@ -401,7 +469,6 @@ def admin_add_device_contact(
     c: schemas.ContactCreate,
     db: Session = Depends(get_db),
 ):
-    """إضافة جهة اتصال من لوحة الإدارة."""
     obj = crud_contacts.add_contact(db, device_id, c)
     return crud_contacts._serialize(obj)
 
@@ -412,7 +479,6 @@ def admin_bulk_sync_contacts(
     payload: schemas.ContactBulkCreate,
     db: Session = Depends(get_db),
 ):
-    """رفع دفعة جهات اتصال من لوحة الإدارة."""
     items = [c.model_dump() for c in payload.contacts]
     added = crud_contacts.bulk_add_contacts(db, device_id, items)
     return {"device_id": device_id, "added": added}
@@ -424,7 +490,6 @@ def admin_delete_device_contact(
     contact_id: int,
     db: Session = Depends(get_db),
 ):
-    """حذف جهة اتصال من لوحة الإدارة."""
     ok = crud_contacts.delete_contact(db, device_id, contact_id)
     if not ok:
         raise HTTPException(status_code=404, detail="جهة الاتصال غير موجودة")
@@ -436,7 +501,6 @@ def admin_bulk_delete_contacts(
     contact_ids: str = Query(..., description="IDs مفصولة بفواصل"),
     db: Session = Depends(get_db),
 ):
-    """حذف عدة جهات اتصال دفعة واحدة."""
     try:
         ids = [int(x.strip()) for x in contact_ids.split(",") if x.strip()]
     except ValueError:
@@ -447,15 +511,17 @@ def admin_bulk_delete_contacts(
     return {"deleted": n, "requested": len(ids)}
 
 
-# ============================================================
-# التصدير — الاشتراكات
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  التصدير — الاشتراكات
+# ═══════════════════════════════════════════════════════════════════
 
 _EXPORT_COLUMNS_SUBS = [
     ("code", "الكود"),
     ("plan_label", "الخطة"),
     ("account_id", "الحساب"),
     ("account_type", "نوع الحساب"),
+    ("bound_email", "البريد الإلكتروني"),
+    ("bound_phone", "رقم الهاتف"),
     ("user_fullname", "الاسم الرباعي"),
     ("current_user_id", "المعرف الحالي"),
     ("bound_user_id", "المعرف الأصلي"),
@@ -534,9 +600,9 @@ def export_subscriptions(
     return _build_xlsx_response(rows, _EXPORT_COLUMNS_SUBS, "subscriptions", "Subscriptions")
 
 
-# ============================================================
-# التصدير — جهات الاتصال (واحدة / عدة / الكل)
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  التصدير — جهات الاتصال
+# ═══════════════════════════════════════════════════════════════════
 
 _EXPORT_COLUMNS_CONTACTS = [
     ("id", "المعرف"),
@@ -589,14 +655,6 @@ def export_contacts_query(
     account_id: str = Query(None, description="scope=all: كل جهات حساب"),
     db: Session = Depends(get_db),
 ):
-    """
-    تصدير جهات الاتصال عبر Query:
-    - scope=one  + contact_id=5          → جهة واحدة
-    - scope=many + contact_ids=1,2,3      → عدة جهات
-    - scope=all  + device_id=...          → كل جهات جهاز
-    - scope=all  + account_id=...         → كل جهات حساب
-    - scope=all  (بدون)                   → كل جهات النظام
-    """
     ids = None
     if scope == "one":
         if not contact_id:
@@ -616,7 +674,6 @@ def export_contacts_query(
 
 @app.post("/api/export/contacts")
 def export_contacts_body(payload: schemas.ExportRequest, db: Session = Depends(get_db)):
-    """نفس وظيفة GET لكن عبر JSON body (مرن للواجهات)."""
     prefix = f"contacts_{payload.device_id}" if payload.device_id else "contacts"
     return _run_contacts_export(
         db,
@@ -629,9 +686,9 @@ def export_contacts_body(payload: schemas.ExportRequest, db: Session = Depends(g
     )
 
 
-# ============================================================
-# إحصاءات
-# ============================================================
+# ═══════════════════════════════════════════════════════════════════
+#  إحصاءات
+# ═══════════════════════════════════════════════════════════════════
 
 @app.get("/api/stats")
 def stats(db: Session = Depends(get_db)):
@@ -670,6 +727,28 @@ def stats(db: Session = Depends(get_db)):
         .count()
     )
     contacts_total = db.query(crud.models.Contact).count()
+
+    # ===== جديد =====
+    bound_email_count = (
+        db.query(crud.models.Subscription)
+        .filter(crud.models.Subscription.bound_email.isnot(None))
+        .count()
+    )
+    bound_phone_count = (
+        db.query(crud.models.Subscription)
+        .filter(crud.models.Subscription.bound_phone.isnot(None))
+        .count()
+    )
+    active_recovery_codes = (
+        db.query(crud.models.RecoveryCode)
+        .filter(
+            crud.models.RecoveryCode.revoked_at.is_(None),
+            crud.models.RecoveryCode.used_at.is_(None),
+        )
+        .count()
+    )
+    admin_audit_entries = db.query(crud.models.AdminAuditLog).count()
+
     return {
         "total_subscriptions": total,
         "active_subscriptions": active,
@@ -679,4 +758,278 @@ def stats(db: Session = Depends(get_db)):
         "restored_accounts": restored,
         "registered_devices": devices,
         "total_contacts": contacts_total,
+        # جديد
+        "bound_email_accounts": bound_email_count,
+        "bound_phone_accounts": bound_phone_count,
+        "active_recovery_codes": active_recovery_codes,
+        "admin_audit_entries": admin_audit_entries,
     }
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  ═══ ADMIN ROUTER (مدمج) — مسارات اللوحة الإدارية ═══
+# ═══════════════════════════════════════════════════════════════════
+#  إن أردت فصلها في routers/admin.py:
+#   1) احذف من هنا حتى نهاية الملف.
+#   2) أضف في الأعلى: from .routers import mobile_api, admin
+#   3) أضف بعد include_router(mobile_api.router): app.include_router(admin.router)
+# ═══════════════════════════════════════════════════════════════════
+
+admin_router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+def _get_admin_id(request: Request) -> str:
+    """
+    استخرج هوية الأدمن من الطلب.
+    عدّلها حسب نظامك (JWT / session / API key).
+    """
+    admin_id = request.headers.get("X-Admin-Id") or request.headers.get("X-Admin-User")
+    if not admin_id:
+        return "unknown_admin"
+    return admin_id.strip()
+
+
+def _get_client_ip(request: Request) -> Optional[str]:
+    fwd = request.headers.get("X-Forwarded-For")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    real = request.headers.get("X-Real-IP")
+    if real:
+        return real.strip()
+    if request.client:
+        return request.client.host
+    return None
+
+
+# ─── PATCH انتقائي ─────────────────────────────────────────────────
+
+@admin_router.patch("/profiles/{code}", response_model=schemas.SubscriptionResponse)
+def admin_patch_profile(
+    code: str,
+    payload: schemas.AdminProfilePatch,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    admin_id = _get_admin_id(request)
+    ip = _get_client_ip(request)
+    sub = crud.admin_patch_profile(
+        db=db, code=code, payload=payload,
+        admin_id=admin_id, ip_address=ip,
+    )
+    if not sub:
+        raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
+    return sub
+
+
+# ─── ربط الإيميل / الرقم ──────────────────────────────────────────
+
+@admin_router.post("/profiles/{code}/bind-email")
+def admin_bind_email(
+    code: str,
+    payload: schemas.BindEmailRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    admin_id = _get_admin_id(request)
+    ip = _get_client_ip(request)
+    result = crud.bind_email(
+        db=db, code=code, req=payload,
+        admin_id=admin_id, ip_address=ip,
+    )
+    if not result:
+        raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
+    if isinstance(result, dict) and "otp_id" in result:
+        return {
+            "status": "otp_issued",
+            "otp_id": result["otp_id"],
+            "target": result["target"],
+            "message": "أُرسل رمز التحقق. استخدم /verify-otp لإكمال الربط.",
+        }
+    return {"status": "bound", "code": result.code, "bound_email": result.bound_email}
+
+
+@admin_router.post("/profiles/{code}/bind-phone")
+def admin_bind_phone(
+    code: str,
+    payload: schemas.BindPhoneRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    admin_id = _get_admin_id(request)
+    ip = _get_client_ip(request)
+    result = crud.bind_phone(
+        db=db, code=code, req=payload,
+        admin_id=admin_id, ip_address=ip,
+    )
+    if not result:
+        raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
+    if isinstance(result, dict) and "otp_id" in result:
+        return {
+            "status": "otp_issued",
+            "otp_id": result["otp_id"],
+            "target": result["target"],
+            "message": "أُرسل رمز التحقق. استخدم /verify-otp لإكمال الربط.",
+        }
+    return {"status": "bound", "code": result.code, "bound_phone": result.bound_phone}
+
+
+@admin_router.post("/profiles/{code}/unbind")
+def admin_unbind(
+    code: str,
+    field: str = Query(..., pattern="^(email|phone)$"),
+    request: Request = None,
+    db: Session = Depends(get_db),
+):
+    admin_id = _get_admin_id(request)
+    ip = _get_client_ip(request)
+    sub = crud.unbind_contact(
+        db=db, code=code, field=field,
+        admin_id=admin_id, reason=None, ip_address=ip,
+    )
+    if not sub:
+        raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
+    return {"status": "unbound", "code": sub.code, "field": field}
+
+
+# ─── OTP ──────────────────────────────────────────────────────────
+
+@admin_router.post("/profiles/{code}/otp/issue", response_model=schemas.OtpIssueResponse)
+def admin_issue_otp(
+    code: str,
+    payload: schemas.OtpIssueRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    admin_id = _get_admin_id(request)
+    result = crud.issue_otp(db=db, code=code, req=payload, admin_id=admin_id)
+    if not result:
+        raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
+    return schemas.OtpIssueResponse(
+        otp_id=result["otp_id"],
+        channel=result["channel"],
+        target_masked=result["target_masked"],
+        expires_at=result["expires_at"],
+        message="تم إصدار رمز التحقق.",
+    )
+
+
+@admin_router.post("/profiles/{code}/otp/verify", response_model=schemas.OtpVerifyResponse)
+def admin_verify_otp(
+    code: str,
+    payload: schemas.OtpVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    admin_id = _get_admin_id(request)
+    ip = _get_client_ip(request)
+    result = crud.verify_otp(
+        db=db, code=code, req=payload,
+        admin_id=admin_id, ip_address=ip,
+    )
+    return schemas.OtpVerifyResponse(**result)
+
+
+# ─── رموز الاستعادة ───────────────────────────────────────────────
+
+@admin_router.post(
+    "/profiles/{code}/recovery-code/issue",
+    response_model=schemas.IssueRecoveryCodeResponse,
+)
+def admin_issue_recovery_code(
+    code: str,
+    payload: schemas.IssueRecoveryCodeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    admin_id = _get_admin_id(request)
+    ip = _get_client_ip(request)
+    result = crud.issue_recovery_code(
+        db=db, code=code, req=payload,
+        admin_id=admin_id, ip_address=ip,
+    )
+    if not result:
+        raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
+    return schemas.IssueRecoveryCodeResponse(**result)
+
+
+@admin_router.post("/profiles/{code}/recovery-code/{recovery_id}/revoke")
+def admin_revoke_recovery_code(
+    code: str,
+    recovery_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    admin_id = _get_admin_id(request)
+    ip = _get_client_ip(request)
+    row = crud.revoke_recovery_code(
+        db=db, code=code, recovery_id=recovery_id,
+        admin_id=admin_id, reason=None, ip_address=ip,
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="رمز الاستعادة غير موجود")
+    return {"status": "revoked", "recovery_id": row.id, "revoked_at": row.revoked_at}
+
+
+@admin_router.get(
+    "/profiles/{code}/recovery-codes",
+    response_model=schemas.RecoveryCodeListResponse,
+)
+def admin_list_recovery_codes(code: str, db: Session = Depends(get_db)):
+    sub = crud.get_subscription(db, code)
+    if not sub:
+        raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
+    rows = crud.list_recovery_codes(db, code)
+    now_ms = crud._now_ms()
+    items = [
+        schemas.RecoveryCodeItem(
+            id=r.id, code_prefix=r.code_prefix, method=r.method,
+            issued_at=r.issued_at, issued_by=r.issued_by,
+            expires_at=r.expires_at, used_at=r.used_at,
+            revoked_at=r.revoked_at, revoked_by=r.revoked_by,
+            attempt_count=r.attempt_count, max_attempts=r.max_attempts,
+            is_active=(
+                r.revoked_at is None
+                and r.used_at is None
+                and (r.expires_at is None or now_ms <= r.expires_at)
+                and r.attempt_count < r.max_attempts
+            ),
+        )
+        for r in rows
+    ]
+    return schemas.RecoveryCodeListResponse(code=sub.code, count=len(items), items=items)
+
+
+# ─── سجل التدقيق ──────────────────────────────────────────────────
+
+@admin_router.get(
+    "/profiles/{code}/audit",
+    response_model=schemas.AdminAuditListResponse,
+)
+def admin_get_audit(
+    code: str,
+    action: Optional[str] = Query(None),
+    limit: int = Query(200, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    sub = crud.get_subscription(db, code)
+    if not sub:
+        raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
+    rows = crud.list_audit_log(db, code=code, action=action, limit=limit)
+    items = [
+        schemas.AdminAuditItem(
+            id=r.id, admin_id=r.admin_id, action=r.action,
+            target_code=r.target_code, target_account_id=r.target_account_id,
+            field_name=r.field_name, old_value=r.old_value, new_value=r.new_value,
+            reason=r.reason, ip_address=r.ip_address,
+            metadata_json=r.metadata_json, created_at=r.created_at,
+        )
+        for r in rows
+    ]
+    return schemas.AdminAuditListResponse(
+        target_code=sub.code, count=len(items), items=items,
+    )
+
+
+# ─── ربط الـ router المدمج بالتطبيق ───────────────────────────────
+
+app.include_router(admin_router)
