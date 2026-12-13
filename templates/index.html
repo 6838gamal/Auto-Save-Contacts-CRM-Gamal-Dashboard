@@ -5,6 +5,51 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>لوحة إدارة أكواد الاشتراك</title>
     <link rel="stylesheet" href="/static/style.css">
+    <style>
+        /* ═══════════════════════════════════════════════════════
+           أنماط إضافية للوحة الجديدة (ربط الإيميل/الرقم + الاستعادة + التدقيق)
+           يمكن نقلها إلى style.css
+           ═══════════════════════════════════════════════════════ */
+        .binding-badge { font-size: 0.78em; padding: 2px 6px; border-radius: 8px; display: inline-block; margin: 1px; }
+        .binding-badge.email { background: #e3f2fd; color: #1565c0; }
+        .binding-badge.phone { background: #e8f5e9; color: #2e7d32; }
+        .binding-badge.verified { font-weight: bold; }
+        .binding-badge.unverified { opacity: 0.6; }
+
+        .recovery-badge { font-size: 0.78em; padding: 2px 6px; border-radius: 8px; background: #fff3e0; color: #e65100; }
+
+        .btn-bind { background: #1976d2; color: #fff; border: none; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 0.85em; }
+        .btn-bind:hover { background: #1565c0; }
+        .btn-bind.unbind { background: #d32f2f; }
+        .btn-bind.unbind:hover { background: #b71c1c; }
+        .btn-recovery { background: #ff9800; color: #fff; border: none; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 0.85em; }
+        .btn-recovery:hover { background: #f57c00; }
+        .btn-audit { background: #455a64; color: #fff; border: none; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 0.85em; }
+        .btn-audit:hover { background: #37474f; }
+
+        .overlay-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 20px; }
+        .overlay-modal.hidden { display: none; }
+        .overlay-card { background: #fff; border-radius: 12px; max-width: 720px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 20px; }
+        .overlay-card h3 { margin-top: 0; }
+        .overlay-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+        .overlay-actions button { padding: 8px 16px; border-radius: 8px; border: none; cursor: pointer; }
+        .overlay-actions .cancel { background: #eee; }
+        .overlay-actions .save { background: var(--primary, #1976d2); color: #fff; }
+
+        .recovery-code-display { background: #fff3e0; border: 2px dashed #ff9800; padding: 14px; border-radius: 8px; text-align: center; font-family: monospace; font-size: 1.3em; font-weight: bold; color: #e65100; margin: 12px 0; user-select: all; }
+
+        .audit-table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+        .audit-table th, .audit-table td { padding: 6px; border-bottom: 1px solid #eee; text-align: right; }
+        .audit-table th { background: #f5f5f5; font-weight: bold; }
+        .audit-action { font-family: monospace; font-weight: bold; padding: 2px 6px; border-radius: 4px; background: #e0e0e0; }
+
+        .form-row-inline { display: flex; gap: 8px; margin-bottom: 10px; }
+        .form-row-inline > * { flex: 1; }
+        .form-row-inline button { flex: 0 0 auto; padding: 8px 12px; border-radius: 8px; border: none; background: var(--primary, #1976d2); color: #fff; cursor: pointer; }
+
+        .otp-block { background: #f5f5f5; padding: 12px; border-radius: 8px; margin-top: 12px; }
+        .otp-block input { font-family: monospace; letter-spacing: 4px; text-align: center; font-size: 1.2em; padding: 8px; border-radius: 6px; border: 1px solid #ccc; width: 160px; }
+    </style>
 </head>
 <body>
 
@@ -83,6 +128,27 @@
                     <span class="stat-label">مُستعادة</span>
                 </div>
             </div>
+            <div class="stat-card teal">
+                <div class="stat-icon">📧</div>
+                <div class="stat-data">
+                    <span class="stat-value" id="stat-bound-email">0</span>
+                    <span class="stat-label">بريد مربوط</span>
+                </div>
+            </div>
+            <div class="stat-card teal">
+                <div class="stat-icon">📱</div>
+                <div class="stat-data">
+                    <span class="stat-value" id="stat-bound-phone">0</span>
+                    <span class="stat-label">هاتف مربوط</span>
+                </div>
+            </div>
+            <div class="stat-card amber">
+                <div class="stat-icon">🎫</div>
+                <div class="stat-data">
+                    <span class="stat-value" id="stat-recovery">0</span>
+                    <span class="stat-label">رموز استعادة نشطة</span>
+                </div>
+            </div>
         </section>
 
         <button class="btn-add-main" onclick="openModal()">
@@ -96,7 +162,7 @@
                 <span class="icon-gear">⚙️</span>
             </div>
             <div class="search-bar">
-                <input type="text" id="table-search" placeholder="ابحث بالكود أو الحساب أو الاسم أو الجهاز أو IP..." oninput="filterTable(this.value)">
+                <input type="text" id="table-search" placeholder="ابحث بالكود أو الحساب أو الاسم أو الجهاز أو IP أو الإيميل/الرقم..." oninput="filterTable(this.value)">
                 <button class="search-btn" type="button">🔍</button>
             </div>
             <div class="filter-pills">
@@ -105,6 +171,7 @@
                 <button class="pill" data-filter="expired" onclick="setFilter('expired', this)">⏰ منتهية</button>
                 <button class="pill" data-filter="suspended" onclick="setFilter('suspended', this)">⏸️ موقوفة</button>
                 <button class="pill" data-filter="unused" onclick="setFilter('unused', this)">➖ غير مستخدمة</button>
+                <button class="pill" data-filter="bound" onclick="setFilter('bound', this)">🔗 مربوطة بحساب</button>
             </div>
             <div class="action-row">
                 <div class="export-group">
@@ -126,6 +193,7 @@
                         <th style="width: 40px;"><input type="checkbox" id="select-all" onchange="toggleSelectAll(this.checked)"></th>
                         <th>كود الاشتراك</th>
                         <th>الحساب</th>
+                        <th>الربط</th>
                         <th>اسم المستخدم</th>
                         <th>نوع الجهاز</th>
                         <th>تاريخ الانتهاء</th>
@@ -144,7 +212,9 @@
 
     <div class="sidebar-overlay" id="sidebar-overlay" onclick="toggleMobileMenu()"></div>
 
-    <!-- نافذة الإضافة/التعديل -->
+    <!-- ═══════════════════════════════════════════════════════════
+         نافذة الإضافة/التعديل (كما هي + حقول إيميل/رقم اختيارية)
+         ═══════════════════════════════════════════════════════════ -->
     <div class="modal-overlay hidden" id="modal-overlay" onclick="closeModal(event)">
         <div class="modal-content" onclick="event.stopPropagation()">
             <div class="modal-header">
@@ -228,6 +298,16 @@
                         <input type="text" id="account_id" placeholder="مثال: user@mail.com أو 9677XXXXXXXX" maxlength="190">
                     </div>
 
+                    <!-- جديد: ربط الإيميل/الرقم بشكل صريح -->
+                    <div class="form-group">
+                        <label>📧 البريد الإلكتروني (اختياري)</label>
+                        <input type="email" id="bound_email_input" placeholder="user@example.com" maxlength="190">
+                    </div>
+                    <div class="form-group">
+                        <label>📱 رقم الهاتف (اختياري)</label>
+                        <input type="tel" id="bound_phone_input" placeholder="+9677XXXXXXXX" maxlength="40">
+                    </div>
+
                     <div class="form-group full-width">
                         <label>الاسم الرباعي للمستخدم</label>
                         <input type="text" id="user_fullname" placeholder="مثال: محمد أحمد علي" maxlength="120">
@@ -275,7 +355,9 @@
         </div>
     </div>
 
-    <!-- نافذة التفاصيل الكاملة (للبيانات المتقدمة) -->
+    <!-- ═══════════════════════════════════════════════════════════
+         نافذة التفاصيل الكاملة (موسّعة بأقسام جديدة)
+         ═══════════════════════════════════════════════════════════ -->
     <div class="modal-overlay hidden" id="details-overlay" onclick="closeDetails(event)">
         <div class="modal-content details-modal" onclick="event.stopPropagation()">
             <div class="modal-header">
@@ -289,14 +371,94 @@
         </div>
     </div>
 
+    <!-- ═══════════════════════════════════════════════════════════
+         نافذة ربط الإيميل/الرقم (جديدة)
+         ═══════════════════════════════════════════════════════════ -->
+    <div class="overlay-modal hidden" id="binding-overlay" onclick="if(event.target===this)closeBinding()">
+        <div class="overlay-card" onclick="event.stopPropagation()">
+            <h3>🔗 ربط الإيميل / الرقم</h3>
+            <p style="color:#666; margin-bottom:14px;">الكود: <strong id="binding-code-label" class="mono"></strong></p>
+
+            <div class="form-row-inline">
+                <input type="email" id="binding-email" placeholder="user@example.com" maxlength="190">
+                <button onclick="submitBindEmail()">📧 ربط البريد</button>
+            </div>
+            <div class="form-row-inline">
+                <input type="tel" id="binding-phone" placeholder="+9677XXXXXXXX" maxlength="40">
+                <button onclick="submitBindPhone()">📱 ربط الهاتف</button>
+            </div>
+
+            <div id="binding-status" style="margin-top:10px; font-size:0.9em; color:#666;"></div>
+
+            <div id="otp-block" class="otp-block hidden">
+                <p><strong>🔐 تحقق OTP</strong></p>
+                <p style="font-size:0.85em;">تم إصدار OTP إلى: <span id="otp-target"></span></p>
+                <input type="text" id="otp-input" placeholder="123456" maxlength="10" inputmode="numeric">
+                <button onclick="submitVerifyOtp()" style="padding:8px 14px; border-radius:8px; border:none; background:#2e7d32; color:#fff; cursor:pointer; margin-right:8px;">✅ تحقق</button>
+            </div>
+
+            <div class="overlay-actions">
+                <button class="cancel" onclick="closeBinding()">إغلاق</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════════
+         نافذة رموز الاستعادة (جديدة)
+         ═══════════════════════════════════════════════════════════ -->
+    <div class="overlay-modal hidden" id="recovery-overlay" onclick="if(event.target===this)closeRecovery()">
+        <div class="overlay-card" onclick="event.stopPropagation()">
+            <h3>🎫 رموز الاستعادة</h3>
+            <p style="color:#666;">الكود: <strong id="recovery-code-label" class="mono"></strong></p>
+
+            <div class="form-row-inline" style="margin-top:12px;">
+                <input type="number" id="recovery-ttl" placeholder="صلاحية بالأيام (0 = دائم)" value="0" min="0" max="365">
+                <button onclick="submitIssueRecovery()" style="background:#ff9800;">➕ إصدار رمز جديد</button>
+            </div>
+
+            <div id="recovery-raw-block" class="hidden">
+                <div class="recovery-code-display" id="recovery-raw-code"></div>
+                <p style="text-align:center; color:#d32f2f; font-weight:bold;">
+                    ⚠️ احفظ هذا الرمز الآن — لن يُعرض مرة أخرى!
+                </p>
+            </div>
+
+            <div id="recovery-list" style="margin-top:16px;"></div>
+
+            <div class="overlay-actions">
+                <button class="cancel" onclick="closeRecovery()">إغلاق</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════════
+         نافذة سجل التدقيق (جديدة)
+         ═══════════════════════════════════════════════════════════ -->
+    <div class="overlay-modal hidden" id="audit-overlay" onclick="if(event.target===this)closeAudit()">
+        <div class="overlay-card" onclick="event.stopPropagation()" style="max-width: 960px;">
+            <h3>📜 سجل التدقيق الإداري</h3>
+            <p style="color:#666;">الكود: <strong id="audit-code-label" class="mono"></strong></p>
+            <div id="audit-list" style="margin-top:12px;"></div>
+            <div class="overlay-actions">
+                <button class="cancel" onclick="closeAudit()">إغلاق</button>
+            </div>
+        </div>
+    </div>
+
     <script>
+        // ═══════════════════════════════════════════════════════════
+        //  ثوابت
+        // ═══════════════════════════════════════════════════════════
         const API = "/api/subscriptions";
+        const ADMIN_API = "/api/admin";
         const USERS_API = "/api/users";
         const EXPORT_API = "/api/export";
 
-        // ═══════════════════════════════════════════════════════════
-        //  الباقات (1 → 12 شهراً)
-        // ═══════════════════════════════════════════════════════════
+        // هوية الأدمن (مؤقت — استبدلها بمصادقة JWT لاحقًا)
+        const ADMIN_HEADERS = {
+            "X-Admin-Id": "admin_dashboard",
+        };
+
         const PLANS = {};
         for (let m = 1; m <= 12; m++) {
             let label;
@@ -319,7 +481,13 @@
         let autoRefreshTimer = null;
         let isRefreshing = false;
         let lastDataHash = "";
-        let expandedRows = new Set(); // الصفوف المفتوحة للتفاصيل المتقدمة
+        let expandedRows = new Set();
+
+        // حالة نوافذ جديدة
+        let currentBindingCode = null;
+        let currentRecoveryCode = null;
+        let currentAuditCode = null;
+        let currentOtpId = null;
 
         document.addEventListener("DOMContentLoaded", () => {
             bindUserPicker();
@@ -327,32 +495,114 @@
             recalcExpiry();
             setGeneratedCode();
             loadSubs(false);
+            loadStats();
             startAutoRefresh();
             document.addEventListener("keydown", (e) => {
-                if (e.key === "Escape") { closeModal(); closeDetails(); }
+                if (e.key === "Escape") { closeModal(); closeDetails(); closeBinding(); closeRecovery(); closeAudit(); }
             });
         });
 
+        // ═══════════════════════════════════════════════════════════
+        //  أدوات عامة
+        // ═══════════════════════════════════════════════════════════
         function toggleMobileMenu() {
             document.getElementById("sidebar").classList.toggle("active");
             document.getElementById("sidebar-overlay").classList.toggle("active");
         }
 
-        const AUTO_REFRESH_MS = 15000;
-        function hashData(data) {
-            try {
-                return data.map(s =>
-                    `${s.code}|${s.current_user_id || s.bound_user_id}|${s.expires_at}|${s.is_active}|${s.account_status || ''}|${s.user_fullname || ''}|${s.account_id || ''}|${s.restore_count || 0}`
-                ).join("§");
-            } catch { return String(Date.now()); }
+        function showCopyToast(msg, isError = false) {
+            let toast = document.getElementById("copy-toast");
+            if (!toast) {
+                toast = document.createElement("div");
+                toast.id = "copy-toast";
+                toast.className = "copy-toast";
+                document.body.appendChild(toast);
+            }
+            toast.textContent = msg;
+            toast.classList.toggle("error", !!isError);
+            toast.classList.add("show");
+            clearTimeout(copyToastTimer);
+            copyToastTimer = setTimeout(() => toast.classList.remove("show"), 1800);
         }
-        function startAutoRefresh() { stopAutoRefresh(); autoRefreshTimer = setInterval(() => { if (document.visibilityState === "visible") loadSubs(true); }, AUTO_REFRESH_MS); }
-        function stopAutoRefresh() { if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; } }
-        document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") loadSubs(true); });
-        window.addEventListener("online", () => loadSubs(true));
+
+        async function safeFetch(url, options = {}) {
+            try {
+                const headers = { ...(options.headers || {}), ...ADMIN_HEADERS };
+                const res = await fetch(url, { ...options, headers });
+                if (!res.ok) {
+                    let detail = `HTTP ${res.status}`;
+                    try { const data = await res.json(); detail = data.detail || data.message || JSON.stringify(data); } catch {}
+                    alert(`❌ ${detail}`);
+                    return null;
+                }
+                return await res.json();
+            } catch (err) {
+                alert(`❌ فشل الاتصال بالخادم: ${err.message}`);
+                return null;
+            }
+        }
+
+        function fmtEpoch(ms) {
+            if (!ms) return "-";
+            const d = new Date(Number(ms));
+            return isNaN(d.getTime()) ? "-" : d.toLocaleDateString("ar-EG");
+        }
+
+        function fmtDateTime(iso) {
+            if (!iso) return "-";
+            const d = new Date(iso);
+            return isNaN(d.getTime()) ? "-" : d.toLocaleString("ar-EG");
+        }
 
         // ═══════════════════════════════════════════════════════════
-        //  النوافذ
+        //  توليد الأكواد
+        // ═══════════════════════════════════════════════════════════
+        function generateCode() {
+            const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            return [4, 4, 4].map(len =>
+                Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join("")
+            ).join("-");
+        }
+        function generateUniqueCode() {
+            const existing = new Set(allSubs.map(s => String(s.code).toUpperCase()));
+            for (let i = 0; i < 20; i++) {
+                const c = generateCode();
+                if (!existing.has(c)) return c;
+            }
+            return generateCode();
+        }
+        function setGeneratedCode() {
+            const code = generateUniqueCode();
+            document.getElementById("code").value = code;
+            document.getElementById("code-warn").textContent = "";
+        }
+
+        function recalcExpiry() {
+            const planKey = document.getElementById("plan_select").value;
+            const plan = PLANS[planKey];
+            const startVal = document.getElementById("start_date").value;
+            if (!startVal) {
+                document.getElementById("expires_display").value = "—";
+                document.getElementById("expires_at").value = "";
+                return;
+            }
+            const start = new Date(startVal + "T00:00:00");
+            const end = new Date(start);
+            end.setMonth(end.getMonth() + plan.months);
+            document.getElementById("expires_at").value = end.getTime();
+            document.getElementById("expires_display").value = end.toLocaleDateString("ar-EG");
+        }
+        function inferPlanKey(s) {
+            if (!s.expires_at || !s.created_at) return "12";
+            const days = (Number(s.expires_at) - new Date(s.created_at).getTime()) / (1000 * 60 * 60 * 24);
+            let months = Math.round(days / 30);
+            if (months < 1) months = 1;
+            if (months > 12) months = 12;
+            return String(months);
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  النوافذ الأساسية (كما هي)
         // ═══════════════════════════════════════════════════════════
         function openModal() {
             document.getElementById("modal-overlay").classList.remove("hidden");
@@ -372,6 +622,8 @@
             document.getElementById("account_id").value = "";
             document.getElementById("plan_select").value = "12";
             document.getElementById("start_date").value = new Date().toISOString().slice(0, 10);
+            document.getElementById("bound_email_input").value = "";
+            document.getElementById("bound_phone_input").value = "";
             recalcExpiry();
             document.getElementById("modal-title").textContent = "إضافة كود جديد";
             clearUser();
@@ -382,13 +634,15 @@
             if (e && e.target !== e.currentTarget) return;
             document.getElementById("details-overlay").classList.add("hidden");
         }
-
         function openDetails(sub) {
             const body = document.getElementById("details-body");
             body.innerHTML = renderDetailsHTML(sub);
             document.getElementById("details-overlay").classList.remove("hidden");
         }
 
+        // ═══════════════════════════════════════════════════════════
+        //  عرض التفاصيل (موسّع)
+        // ═══════════════════════════════════════════════════════════
         function renderDetailsHTML(s) {
             const row = (label, value, mono = false) =>
                 `<div class="details-row">
@@ -400,6 +654,13 @@
                           : s.account_type === 'phone' ? '📱 هاتف'
                           : '⏳ غير محدد';
 
+            const emailVerified = s.bound_email
+                ? (s.bound_email_verified_at ? '✅ موثّق' : '⏳ غير موثّق')
+                : '—';
+            const phoneVerified = s.bound_phone
+                ? (s.bound_phone_verified_at ? '✅ موثّق' : '⏳ غير موثّق')
+                : '—';
+
             const groups = [
                 ['🆔 الهوية', [
                     ['الكود', s.code, true],
@@ -409,6 +670,15 @@
                     ['الاسم الرباعي', s.user_fullname],
                     ['المعرف الحالي', s.current_user_id, true],
                     ['المعرف الأصلي', s.bound_user_id, true],
+                ]],
+                ['🔗 الربط بالحساب', [
+                    ['البريد الإلكتروني', s.bound_email],
+                    ['حالة توثيق البريد', emailVerified],
+                    ['رقم الهاتف', s.bound_phone],
+                    ['حالة توثيق الرقم', phoneVerified],
+                    ['طريقة الربط', s.binding_method || '—'],
+                    ['آخر تحديث للربط', fmtEpoch(s.binding_updated_at)],
+                    ['بواسطة', s.binding_updated_by || '—'],
                 ]],
                 ['📊 الحالة والاستعادة', [
                     ['حالة الكود', s.is_active ? '✅ مفعّل' : '⛔ موقوف'],
@@ -427,6 +697,8 @@
                     ['مدة الاشتراك (دقيقة)', s.duration_minutes ?? '—'],
                     ['مدى الحياة؟', s.is_lifetime ? '✅ نعم' : '—'],
                     ['تجريبي؟', s.is_trial ? '✅ نعم' : '—'],
+                    ['نسخة الهوية', s.identity_version ?? '—'],
+                    ['آخر ظهور (ms)', s.last_seen_epoch_ms ?? '—'],
                 ]],
                 ['📱 الجهاز', [
                     ['device_id', s.device_id, true],
@@ -469,88 +741,8 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  أدوات
+        //  المستخدمون (picker)
         // ═══════════════════════════════════════════════════════════
-        function showCopyToast(msg, isError = false) {
-            let toast = document.getElementById("copy-toast");
-            if (!toast) {
-                toast = document.createElement("div");
-                toast.id = "copy-toast";
-                toast.className = "copy-toast";
-                document.body.appendChild(toast);
-            }
-            toast.textContent = msg;
-            toast.classList.toggle("error", !!isError);
-            toast.classList.add("show");
-            clearTimeout(copyToastTimer);
-            copyToastTimer = setTimeout(() => toast.classList.remove("show"), 1800);
-        }
-
-        async function safeFetch(url, options = {}) {
-            try {
-                const res = await fetch(url, options);
-                if (!res.ok) {
-                    let detail = `HTTP ${res.status}`;
-                    try { const data = await res.json(); detail = data.detail || data.message || JSON.stringify(data); } catch {}
-                    alert(`❌ ${detail}`);
-                    return null;
-                }
-                return await res.json();
-            } catch (err) {
-                alert(`❌ فشل الاتصال بالخادم: ${err.message}`);
-                return null;
-            }
-        }
-
-        function generateCode() {
-            const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-            return [4, 4, 4].map(len =>
-                Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join("")
-            ).join("-");
-        }
-        function generateUniqueCode() {
-            const existing = new Set(allSubs.map(s => String(s.code).toUpperCase()));
-            for (let i = 0; i < 20; i++) {
-                const c = generateCode();
-                if (!existing.has(c)) return c;
-            }
-            return generateCode();
-        }
-        function setGeneratedCode() {
-            const code = generateUniqueCode();
-            document.getElementById("code").value = code;
-            document.getElementById("code-warn").textContent = "";
-        }
-
-        function recalcExpiry() {
-            const planKey = document.getElementById("plan_select").value;
-            const plan = PLANS[planKey];
-            const startVal = document.getElementById("start_date").value;
-            if (!startVal) {
-                document.getElementById("expires_display").value = "—";
-                document.getElementById("expires_at").value = "";
-                return;
-            }
-            const start = new Date(startVal + "T00:00:00");
-            const end = new Date(start);
-            end.setMonth(end.getMonth() + plan.months);
-            document.getElementById("expires_at").value = end.getTime();
-            document.getElementById("expires_display").value = end.toLocaleDateString("ar-EG");
-        }
-        function fmtEpoch(ms) {
-            if (!ms) return "-";
-            const d = new Date(Number(ms));
-            return isNaN(d.getTime()) ? "-" : d.toLocaleDateString("ar-EG");
-        }
-        function inferPlanKey(s) {
-            if (!s.expires_at || !s.created_at) return "12";
-            const days = (Number(s.expires_at) - new Date(s.created_at).getTime()) / (1000 * 60 * 60 * 24);
-            let months = Math.round(days / 30);
-            if (months < 1) months = 1;
-            if (months > 12) months = 12;
-            return String(months);
-        }
-
         function userId(u) { return u.current_user_id ?? u.bound_user_id ?? u.code ?? ""; }
         function userName(u) { return u.user_fullname ?? u.bound_user_id ?? u.code ?? ""; }
         function userIp(u) { return u.public_ip ?? u.bound_ip ?? ""; }
@@ -610,6 +802,8 @@
             document.getElementById("account_id").value = u.account_id || "";
             document.getElementById("account_type").value = u.account_type || "pending";
             document.getElementById("account_status").value = u.account_status || "active";
+            document.getElementById("bound_email_input").value = u.bound_email || "";
+            document.getElementById("bound_phone_input").value = u.bound_phone || "";
             document.getElementById("detail-id").textContent = userId(u) || "-";
             document.getElementById("detail-model").textContent = u.device_model || "-";
             document.getElementById("detail-ip").textContent = userIp(u) || "-";
@@ -626,6 +820,8 @@
             document.getElementById("current_user_id_hidden").value = "";
             document.getElementById("user-search").value = "";
             document.getElementById("bound_ip").value = "";
+            document.getElementById("bound_email_input").value = "";
+            document.getElementById("bound_phone_input").value = "";
             document.getElementById("user-selected-hint").textContent = "";
             document.getElementById("user-dropdown").classList.add("hidden");
             document.getElementById("user-details-card").classList.add("hidden");
@@ -710,6 +906,8 @@
                     || String(s.code).toLowerCase().includes(currentSearch)
                     || String(s.user_fullname || "").toLowerCase().includes(currentSearch)
                     || String(s.account_id || "").toLowerCase().includes(currentSearch)
+                    || String(s.bound_email || "").toLowerCase().includes(currentSearch)
+                    || String(s.bound_phone || "").toLowerCase().includes(currentSearch)
                     || String(s.current_user_id || s.bound_user_id || "").toLowerCase().includes(currentSearch)
                     || String(s.public_ip || "").toLowerCase().includes(currentSearch)
                     || String(s.local_ip || "").toLowerCase().includes(currentSearch)
@@ -724,6 +922,7 @@
                 if (currentFilter === 'expired') return isExpired;
                 if (currentFilter === 'suspended') return isSuspended;
                 if (currentFilter === 'unused') return isUnused;
+                if (currentFilter === 'bound') return !!(s.bound_email || s.bound_phone);
                 return true;
             });
             renderUI();
@@ -744,17 +943,11 @@
             return '📱';
         }
 
-        function toggleRowDetails(code) {
-            if (expandedRows.has(code)) expandedRows.delete(code);
-            else expandedRows.add(code);
-            renderUI();
-        }
-
         function renderUI() {
             updateStats();
             const tbody = document.getElementById("subs-table-body");
             if (!filteredSubs.length) {
-                tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:20px;">لا توجد نتائج</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:20px;">لا توجد نتائج</td></tr>`;
                 updatePagination();
                 return;
             }
@@ -768,14 +961,29 @@
                 const restoreBadge = (s.restore_count > 0)
                     ? `<span class="badge-restored" title="عدد الاستعادات">🔁 ${s.restore_count}</span>`
                     : '';
-                const isExpanded = expandedRows.has(s.code);
 
-                let row = `<tr>
+                // شارة الربط
+                let bindLabel = '<span style="color:#ccc">—</span>';
+                if (s.bound_email || s.bound_phone) {
+                    const parts = [];
+                    if (s.bound_email) {
+                        const v = s.bound_email_verified_at ? ' ✅' : ' ⏳';
+                        parts.push(`<span class="binding-badge email">📧 ${s.bound_email}${v}</span>`);
+                    }
+                    if (s.bound_phone) {
+                        const v = s.bound_phone_verified_at ? ' ✅' : ' ⏳';
+                        parts.push(`<span class="binding-badge phone">📱 ${s.bound_phone}${v}</span>`);
+                    }
+                    bindLabel = parts.join(' ');
+                }
+
+                return `<tr>
                     <td><input type="checkbox" class="row-select" value="${s.code}"></td>
                     <td style="font-family:monospace; font-weight:800; color:var(--primary);">${s.code}
                         <button onclick="copyCode('${s.code}', this)" style="background:none;border:none;cursor:pointer;">📋</button>
                     </td>
                     <td>${accLabel}</td>
+                    <td>${bindLabel}</td>
                     <td>${s.user_fullname || '<span style="color:#ccc">—</span>'}</td>
                     <td>${getDeviceIcon(s.os_version)} ${s.os_version || '-'}</td>
                     <td style="direction:ltr; text-align:right;">${s.is_lifetime ? '∞' : fmtEpoch(s.expires_at)}</td>
@@ -787,40 +995,36 @@
                                 ? `<button class="btn-reactivate" onclick="reactivateAccount('${s.account_id}')" title="إعادة تفعيل">▶️</button>`
                                 : `<button class="btn-suspend" onclick="suspendAccount('${s.account_id}')" title="إيقاف">⏸️</button>`}
                             <button class="btn-details" onclick="openDetails(JSON.parse(decodeURIComponent('${enc}')))" title="كل التفاصيل">📋</button>
+                            <button class="btn-bind" onclick="openBinding('${s.code}')" title="ربط إيميل/رقم">🔗</button>
+                            <button class="btn-recovery" onclick="openRecovery('${s.code}')" title="رموز الاستعادة">🎫</button>
+                            <button class="btn-audit" onclick="openAudit('${s.code}')" title="سجل التدقيق">📜</button>
                             <button class="btn-delete" onclick="deleteSub('${s.code}')" title="حذف">🗑️</button>
                         </div>
                     </td>
                 </tr>`;
-
-                // صف التفاصيل المتقدمة (قابل للطي)
-                if (isExpanded) {
-                    row += `<tr class="details-row-expanded">
-                        <td colspan="8">
-                            <div class="details-inline">
-                                ${renderDetailsHTML(s)}
-                            </div>
-                        </td>
-                    </tr>`;
-                }
-                return row;
             }).join("");
             updatePagination();
         }
 
         function updateStats() {
             let active = 0, expired = 0, unused = 0, suspended = 0, restored = 0;
+            let boundEmail = 0, boundPhone = 0;
             allSubs.forEach(s => {
                 if (!s.current_user_id && !s.bound_user_id) unused++;
                 else if (s.account_status === 'suspended') suspended++;
                 else if (s.account_status === 'expired' || (s.expires_at && Date.now() >= Number(s.expires_at))) expired++;
                 else if (s.is_active) active++;
                 if ((s.restore_count || 0) > 0) restored++;
+                if (s.bound_email) boundEmail++;
+                if (s.bound_phone) boundPhone++;
             });
             document.getElementById("stat-unused").textContent = unused;
             document.getElementById("stat-active").textContent = active;
             document.getElementById("stat-expired").textContent = expired;
             document.getElementById("stat-suspended").textContent = suspended;
             document.getElementById("stat-restored").textContent = restored;
+            document.getElementById("stat-bound-email").textContent = boundEmail;
+            document.getElementById("stat-bound-phone").textContent = boundPhone;
         }
         function updatePagination() {
             document.getElementById("page-info").textContent = `إظهار ${filteredSubs.length} من إجمالي ${allSubs.length} كود`;
@@ -838,12 +1042,8 @@
                 const res = await fetch(API);
                 if (!res.ok) throw new Error("فشل الاتصال");
                 const data = await res.json();
-                const newHash = hashData(data);
-                if (newHash !== lastDataHash || !silent) {
-                    lastDataHash = newHash;
-                    allSubs = data;
-                    applyFilters();
-                }
+                allSubs = data;
+                applyFilters();
             } catch (err) {
                 if (!silent) alert("تعذر تحميل البيانات: " + err.message);
             } finally {
@@ -852,6 +1052,18 @@
             }
         }
 
+        async function loadStats() {
+            try {
+                const res = await fetch("/api/stats");
+                if (!res.ok) return;
+                const data = await res.json();
+                document.getElementById("stat-recovery").textContent = data.active_recovery_codes ?? 0;
+            } catch {}
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  تحرير / حذف / إيقاف
+        // ═══════════════════════════════════════════════════════════
         function editSub(s) {
             openModal();
             document.getElementById("modal-title").textContent = "تعديل الكود: " + s.code;
@@ -865,6 +1077,8 @@
             document.getElementById("account_id").value = s.account_id || "";
             document.getElementById("notes").value = s.notes || "";
             document.getElementById("plan_select").value = inferPlanKey(s);
+            document.getElementById("bound_email_input").value = s.bound_email || "";
+            document.getElementById("bound_phone_input").value = s.bound_phone || "";
             const start = s.created_at ? new Date(s.created_at) : new Date();
             document.getElementById("start_date").value = start.toISOString().slice(0, 10);
             recalcExpiry();
@@ -880,6 +1094,8 @@
                     account_id: s.account_id,
                     account_type: s.account_type,
                     account_status: s.account_status,
+                    bound_email: s.bound_email,
+                    bound_phone: s.bound_phone,
                 });
             } else {
                 clearUser();
@@ -906,6 +1122,209 @@
             if (res) loadSubs(false);
         }
 
+        // ═══════════════════════════════════════════════════════════
+        //  ربط الإيميل/الرقم (جديد)
+        // ═══════════════════════════════════════════════════════════
+        function openBinding(code) {
+            currentBindingCode = code;
+            currentOtpId = null;
+            document.getElementById("binding-code-label").textContent = code;
+            document.getElementById("binding-email").value = "";
+            document.getElementById("binding-phone").value = "";
+            document.getElementById("binding-status").textContent = "";
+            document.getElementById("otp-block").classList.add("hidden");
+            document.getElementById("binding-overlay").classList.remove("hidden");
+        }
+        function closeBinding() {
+            document.getElementById("binding-overlay").classList.add("hidden");
+        }
+
+        async function submitBindEmail() {
+            const email = document.getElementById("binding-email").value.trim();
+            if (!email) return alert("أدخل البريد أولاً");
+            const method = confirm("هل تريد التحقق عبر OTP؟\n(إلغاء = ربط مباشر كأدمن)") ? "otp" : "admin";
+            const result = await safeFetch(
+                `${ADMIN_API}/profiles/${encodeURIComponent(currentBindingCode)}/bind-email`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email, method, reason: "من لوحة التحكم" }),
+                }
+            );
+            if (!result) return;
+            if (result.status === "otp_issued") {
+                currentOtpId = result.otp_id;
+                document.getElementById("otp-target").textContent = result.target;
+                document.getElementById("otp-block").classList.remove("hidden");
+                document.getElementById("binding-status").textContent = "📨 تم إصدار OTP — أدخله أدناه";
+            } else {
+                document.getElementById("binding-status").textContent = `✅ تم ربط البريد: ${result.bound_email}`;
+                loadSubs(true);
+            }
+        }
+
+        async function submitBindPhone() {
+            const phone = document.getElementById("binding-phone").value.trim();
+            if (!phone) return alert("أدخل رقم الهاتف أولاً");
+            const method = confirm("هل تريد التحقق عبر OTP؟\n(إلغاء = ربط مباشر كأدمن)") ? "otp" : "admin";
+            const result = await safeFetch(
+                `${ADMIN_API}/profiles/${encodeURIComponent(currentBindingCode)}/bind-phone`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ phone, method, reason: "من لوحة التحكم" }),
+                }
+            );
+            if (!result) return;
+            if (result.status === "otp_issued") {
+                currentOtpId = result.otp_id;
+                document.getElementById("otp-target").textContent = result.target;
+                document.getElementById("otp-block").classList.remove("hidden");
+                document.getElementById("binding-status").textContent = "📨 تم إصدار OTP — أدخله أدناه";
+            } else {
+                document.getElementById("binding-status").textContent = `✅ تم ربط الهاتف: ${result.bound_phone}`;
+                loadSubs(true);
+            }
+        }
+
+        async function submitVerifyOtp() {
+            if (!currentOtpId) return alert("لا يوجد OTP نشط");
+            const otp = document.getElementById("otp-input").value.trim();
+            if (!otp) return alert("أدخل رمز OTP");
+            const result = await safeFetch(
+                `${ADMIN_API}/profiles/${encodeURIComponent(currentBindingCode)}/otp/verify`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ otp_id: currentOtpId, otp_code: otp }),
+                }
+            );
+            if (!result) return;
+            if (result.verified) {
+                document.getElementById("binding-status").textContent = "✅ تم التحقق والربط";
+                document.getElementById("otp-block").classList.add("hidden");
+                loadSubs(true);
+            } else {
+                document.getElementById("binding-status").textContent = `❌ ${result.message}`;
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  رموز الاستعادة (جديد)
+        // ═══════════════════════════════════════════════════════════
+        function openRecovery(code) {
+            currentRecoveryCode = code;
+            document.getElementById("recovery-code-label").textContent = code;
+            document.getElementById("recovery-raw-block").classList.add("hidden");
+            document.getElementById("recovery-raw-code").textContent = "";
+            document.getElementById("recovery-list").innerHTML = `<p style="color:#888;">جارٍ التحميل...</p>`;
+            document.getElementById("recovery-overlay").classList.remove("hidden");
+            loadRecoveryCodes();
+        }
+        function closeRecovery() {
+            document.getElementById("recovery-overlay").classList.add("hidden");
+        }
+
+        async function loadRecoveryCodes() {
+            const result = await safeFetch(`${ADMIN_API}/profiles/${encodeURIComponent(currentRecoveryCode)}/recovery-codes`);
+            if (!result) return;
+            const list = document.getElementById("recovery-list");
+            if (!result.items || !result.items.length) {
+                list.innerHTML = `<p style="color:#888;">لا توجد رموز استعادة بعد.</p>`;
+                return;
+            }
+            list.innerHTML = `<h4>الرموز السابقة</h4>` + result.items.map(r => `
+                <div class="details-row" style="align-items:center;">
+                    <span class="details-label">
+                        <strong class="mono">${r.code_prefix}…</strong>
+                        <span style="font-size:0.8em; color:#666;">(${r.method})</span>
+                        ${r.is_active ? '<span style="color:#2e7d32;">● نشط</span>' : '<span style="color:#d32f2f;">● غير نشط</span>'}
+                    </span>
+                    <span class="details-value">
+                        أُصدر: ${fmtEpoch(r.issued_at)}
+                        ${r.expires_at ? ' • ينتهي: ' + fmtEpoch(r.expires_at) : ' • دائم'}
+                        ${r.used_at ? ' • استُخدم: ' + fmtEpoch(r.used_at) : ''}
+                        ${r.revoked_at ? ' • أُبطل: ' + fmtEpoch(r.revoked_at) : ''}
+                        ${r.is_active ? `<button onclick="revokeRecovery(${r.id})" style="margin-right:8px; background:#d32f2f; color:#fff; border:none; padding:4px 8px; border-radius:6px; cursor:pointer;">🚫 إبطال</button>` : ''}
+                    </span>
+                </div>
+            `).join('');
+        }
+
+        async function submitIssueRecovery() {
+            const ttl = parseInt(document.getElementById("recovery-ttl").value || "0", 10);
+            const result = await safeFetch(
+                `${ADMIN_API}/profiles/${encodeURIComponent(currentRecoveryCode)}/recovery-code/issue`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ method: "recovery_code", ttl_days: ttl, reason: "إصدار من اللوحة" }),
+                }
+            );
+            if (!result) return;
+            const rawBlock = document.getElementById("recovery-raw-block");
+            document.getElementById("recovery-raw-code").textContent = result.raw_code;
+            rawBlock.classList.remove("hidden");
+            await loadRecoveryCodes();
+            loadStats();
+        }
+
+        async function revokeRecovery(recoveryId) {
+            if (!confirm("إبطال هذا الرمز؟")) return;
+            const result = await safeFetch(
+                `${ADMIN_API}/profiles/${encodeURIComponent(currentRecoveryCode)}/recovery-code/${recoveryId}/revoke`,
+                { method: "POST" }
+            );
+            if (result) {
+                await loadRecoveryCodes();
+                loadStats();
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  سجل التدقيق (جديد)
+        // ═══════════════════════════════════════════════════════════
+        function openAudit(code) {
+            currentAuditCode = code;
+            document.getElementById("audit-code-label").textContent = code;
+            document.getElementById("audit-list").innerHTML = `<p style="color:#888;">جارٍ التحميل...</p>`;
+            document.getElementById("audit-overlay").classList.remove("hidden");
+            loadAudit();
+        }
+        function closeAudit() {
+            document.getElementById("audit-overlay").classList.add("hidden");
+        }
+
+        async function loadAudit() {
+            const result = await safeFetch(`${ADMIN_API}/profiles/${encodeURIComponent(currentAuditCode)}/audit`);
+            if (!result) return;
+            const list = document.getElementById("audit-list");
+            if (!result.items || !result.items.length) {
+                list.innerHTML = `<p style="color:#888;">لا يوجد سجل تدقيق بعد.</p>`;
+                return;
+            }
+            list.innerHTML = `<table class="audit-table">
+                <thead><tr>
+                    <th>التاريخ</th><th>الإجراء</th><th>الحقل</th>
+                    <th>القديم</th><th>الجديد</th><th>بواسطة</th><th>السبب</th>
+                </tr></thead>
+                <tbody>
+                ${result.items.map(r => `<tr>
+                    <td>${fmtDateTime(r.created_at)}</td>
+                    <td><span class="audit-action">${r.action}</span></td>
+                    <td>${r.field_name || '—'}</td>
+                    <td>${r.old_value ?? '—'}</td>
+                    <td>${r.new_value ?? '—'}</td>
+                    <td>${r.admin_id}</td>
+                    <td>${r.reason ?? '—'}</td>
+                </tr>`).join('')}
+                </tbody>
+            </table>`;
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  حفظ النموذج (محدّث لدعم PATCH الربط)
+        // ═══════════════════════════════════════════════════════════
         document.getElementById("sub-form").addEventListener("submit", async (e) => {
             e.preventDefault();
             const originalCode = document.getElementById("sub-code-hidden").value;
@@ -914,6 +1333,8 @@
             if (!codeValue) return alert("❌ يرجى توليد كود أولاً");
             const planKey = document.getElementById("plan_select").value;
             const plan = PLANS[planKey];
+            const boundEmail = document.getElementById("bound_email_input").value.trim();
+            const boundPhone = document.getElementById("bound_phone_input").value.trim();
             const body = {
                 code: codeValue,
                 plan_label: plan.label,
@@ -939,10 +1360,34 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(body),
             });
-            if (result) {
-                closeModal();
-                loadSubs(false);
+            if (!result) return;
+
+            // بعد الحفظ: ربط الإيميل/الرقم إن أُدخلا
+            if (boundEmail || boundPhone) {
+                if (boundEmail) {
+                    await safeFetch(
+                        `${ADMIN_API}/profiles/${encodeURIComponent(codeValue)}/bind-email`,
+                        {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ email: boundEmail, method: "admin", reason: "من نموذج الإضافة" }),
+                        }
+                    );
+                }
+                if (boundPhone) {
+                    await safeFetch(
+                        `${ADMIN_API}/profiles/${encodeURIComponent(codeValue)}/bind-phone`,
+                        {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ phone: boundPhone, method: "admin", reason: "من نموذج الإضافة" }),
+                        }
+                    );
+                }
             }
+            closeModal();
+            loadSubs(false);
+            loadStats();
         });
     </script>
 </body>
