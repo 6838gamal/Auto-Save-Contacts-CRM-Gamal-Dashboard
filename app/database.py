@@ -1,3 +1,9 @@
+# ═══════════════════════════════════════════════════════════════════
+#  database.py — النسخة الكاملة (PostgreSQL)
+#  يشمل: الاتصال + create_all + ترحيل أعمدة الربط/الاستعادة/التدقيق
+#         + الفهارس الفريدة + backfill
+# ═══════════════════════════════════════════════════════════════════
+
 import os
 import time
 import logging
@@ -35,9 +41,9 @@ else:
 Base = declarative_base()
 
 
-# ═══════════════════════════════════════════════════════════
-#  أعمدة الاشتراك والجهاز والحساب
-# ═══════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════
+#  ترحيلات أعمدة subscription_codes
+# ═══════════════════════════════════════════════════════════════════
 
 _SUBSCRIPTION_COLUMN_MIGRATIONS = [
     # ===== أعمدة الجهاز =====
@@ -81,6 +87,23 @@ _SUBSCRIPTION_COLUMN_MIGRATIONS = [
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS subscription_expires_at BIGINT",
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS remaining_minutes BIGINT",
 
+    # ═══════════════════════════════════════════════════════
+    #  جديد — ربط الإيميل / الرقم
+    # ═══════════════════════════════════════════════════════
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS bound_email VARCHAR(190)",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS bound_email_verified_at BIGINT",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS bound_phone VARCHAR(40)",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS bound_phone_verified_at BIGINT",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS binding_method VARCHAR(16)",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS binding_updated_at BIGINT",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS binding_updated_by VARCHAR(120)",
+
+    # ═══════════════════════════════════════════════════════
+    #  جديد — قفل تفاؤلي + حماية زمنية
+    # ═══════════════════════════════════════════════════════
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS identity_version INT DEFAULT 1",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS last_seen_epoch_ms BIGINT",
+
     # ===== فهارس الاشتراك =====
     "CREATE INDEX IF NOT EXISTS idx_sub_codes_install_uuid ON subscription_codes(install_uuid)",
     "CREATE INDEX IF NOT EXISTS idx_sub_codes_user_id ON subscription_codes(bound_user_id)",
@@ -91,12 +114,24 @@ _SUBSCRIPTION_COLUMN_MIGRATIONS = [
     "CREATE INDEX IF NOT EXISTS idx_sub_codes_recovery_hash ON subscription_codes(recovery_secret_hash)",
     "CREATE INDEX IF NOT EXISTS ix_sub_fullname ON subscription_codes(user_fullname) WHERE user_fullname IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS ix_sub_account_status ON subscription_codes(account_id, account_status)",
+
+    # ===== فهارس فريدة جزئية (جديد) =====
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_sub_bound_email
+    ON subscription_codes(bound_email)
+    WHERE bound_email IS NOT NULL
+    """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_sub_bound_phone
+    ON subscription_codes(bound_phone)
+    WHERE bound_phone IS NOT NULL
+    """,
 ]
 
 
-# ═══════════════════════════════════════════════════════════
-#  توسيع code_usage_logs
-# ═══════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════
+#  ترحيلات code_usage_logs
+# ═══════════════════════════════════════════════════════════════════
 
 _USAGE_LOG_COLUMN_MIGRATIONS = [
     "ALTER TABLE code_usage_logs ADD COLUMN IF NOT EXISTS account_id VARCHAR(190)",
@@ -115,9 +150,9 @@ _USAGE_LOG_COLUMN_MIGRATIONS = [
 ]
 
 
-# ═══════════════════════════════════════════════════════════
-#  جدول جهات الاتصال
-# ═══════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════
+#  جدول contacts
+# ═══════════════════════════════════════════════════════════════════
 
 _CONTACTS_MIGRATIONS = [
     """
@@ -142,9 +177,91 @@ _CONTACTS_MIGRATIONS = [
 ]
 
 
-# ═══════════════════════════════════════════════════════════
-#  ترحيل بيانات قديمة
-# ═══════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════
+#  جديد — جدول recovery_codes
+# ═══════════════════════════════════════════════════════════════════
+
+_RECOVERY_CODES_MIGRATIONS = [
+    """
+    CREATE TABLE IF NOT EXISTS recovery_codes (
+        id SERIAL PRIMARY KEY,
+        code VARCHAR NOT NULL REFERENCES subscription_codes(code) ON DELETE CASCADE,
+        account_id VARCHAR(190),
+        code_hash VARCHAR(128) NOT NULL,
+        code_prefix VARCHAR(16) NOT NULL,
+        method VARCHAR(16) NOT NULL,
+        issued_at BIGINT NOT NULL,
+        issued_by VARCHAR(120) NOT NULL,
+        expires_at BIGINT,
+        used_at BIGINT,
+        revoked_at BIGINT,
+        revoked_by VARCHAR(120),
+        attempt_count INT NOT NULL DEFAULT 0,
+        max_attempts INT NOT NULL DEFAULT 5
+    )
+    """,
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_recovery_code_hash ON recovery_codes(code_hash)",
+    "CREATE INDEX IF NOT EXISTS ix_recovery_code_active ON recovery_codes(code, revoked_at, used_at)",
+    "CREATE INDEX IF NOT EXISTS ix_recovery_code_account ON recovery_codes(account_id)",
+]
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  جديد — جدول binding_otps
+# ═══════════════════════════════════════════════════════════════════
+
+_BINDING_OTPS_MIGRATIONS = [
+    """
+    CREATE TABLE IF NOT EXISTS binding_otps (
+        id SERIAL PRIMARY KEY,
+        code VARCHAR NOT NULL REFERENCES subscription_codes(code) ON DELETE CASCADE,
+        channel VARCHAR(8) NOT NULL,
+        target VARCHAR(190) NOT NULL,
+        otp_hash VARCHAR(128) NOT NULL,
+        issued_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL,
+        verified_at BIGINT,
+        attempt_count INT NOT NULL DEFAULT 0,
+        max_attempts INT NOT NULL DEFAULT 5
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_binding_otp_code_target ON binding_otps(code, target)",
+    "CREATE INDEX IF NOT EXISTS ix_binding_otp_expires ON binding_otps(expires_at)",
+]
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  جديد — جدول admin_audit_log
+# ═══════════════════════════════════════════════════════════════════
+
+_ADMIN_AUDIT_MIGRATIONS = [
+    """
+    CREATE TABLE IF NOT EXISTS admin_audit_log (
+        id SERIAL PRIMARY KEY,
+        admin_id VARCHAR(120) NOT NULL,
+        action VARCHAR(48) NOT NULL,
+        target_code VARCHAR REFERENCES subscription_codes(code) ON DELETE SET NULL,
+        target_account_id VARCHAR(190),
+        field_name VARCHAR(64),
+        old_value TEXT,
+        new_value TEXT,
+        reason TEXT,
+        ip_address VARCHAR,
+        metadata_json TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_admin_audit_admin ON admin_audit_log(admin_id)",
+    "CREATE INDEX IF NOT EXISTS ix_admin_audit_action ON admin_audit_log(action)",
+    "CREATE INDEX IF NOT EXISTS ix_admin_audit_target_time ON admin_audit_log(target_code, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS ix_admin_audit_action_time ON admin_audit_log(action, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS ix_admin_audit_account ON admin_audit_log(target_account_id)",
+]
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  ترحيل بيانات قديمة (backfill)
+# ═══════════════════════════════════════════════════════════════════
 
 _DATA_BACKFILL_MIGRATIONS = [
     """
@@ -182,88 +299,87 @@ _DATA_BACKFILL_MIGRATIONS = [
     SET subscription_started_at = activated_at
     WHERE subscription_started_at IS NULL AND activated_at IS NOT NULL
     """,
+    # ===== جديد =====
+    """
+    UPDATE subscription_codes
+    SET identity_version = 1
+    WHERE identity_version IS NULL
+    """,
+    """
+    UPDATE subscription_codes
+    SET last_seen_epoch_ms = (EXTRACT(EPOCH FROM COALESCE(last_seen, NOW())) * 1000)::BIGINT
+    WHERE last_seen_epoch_ms IS NULL
+    """,
 ]
 
 
-# ═══════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════
 #  دوال التنفيذ
-# ═══════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════
 
-def _ensure_subscription_columns() -> bool:
+def _run_migrations(title: str, statements: list[str], required_table: str = None) -> bool:
+    """مشغّل عام آمن: يتخطى الأخطاء غير الحرجة ويسجّلها."""
     if engine is None:
         return False
     try:
         with engine.connect() as conn:
-            for stmt in _SUBSCRIPTION_COLUMN_MIGRATIONS:
-                conn.execute(text(stmt))
+            if required_table:
+                exists = conn.execute(
+                    text("SELECT to_regclass(:t)"), {"t": required_table}
+                ).scalar()
+                if not exists:
+                    logger.warning(f"⚠️ جدول {required_table} غير موجود — تخطّي {title}")
+                    return True
+            for stmt in statements:
+                try:
+                    conn.execute(text(stmt))
+                except Exception as inner:
+                    logger.warning(f"⚠️ تخطّي ({title}): {inner}")
             conn.commit()
-        logger.info("✅ تم التحقق من أعمدة الاشتراك والحساب")
+        logger.info(f"✅ {title}")
         return True
     except Exception as e:
-        logger.error(f"❌ فشل إضافة أعمدة subscription_codes: {e}")
+        logger.error(f"❌ فشل {title}: {e}")
         return False
+
+
+def _ensure_subscription_columns() -> bool:
+    return _run_migrations(
+        "أعمدة subscription_codes", _SUBSCRIPTION_COLUMN_MIGRATIONS
+    )
 
 
 def _ensure_usage_log_columns() -> bool:
-    if engine is None:
-        return False
-    try:
-        with engine.connect() as conn:
-            exists = conn.execute(
-                text("SELECT to_regclass('code_usage_logs')")
-            ).scalar()
-            if not exists:
-                logger.warning("⚠️ جدول code_usage_logs غير موجود — تخطّي توسيعه")
-                return True
-            for stmt in _USAGE_LOG_COLUMN_MIGRATIONS:
-                try:
-                    conn.execute(text(stmt))
-                except Exception as inner:
-                    logger.warning(f"⚠️ تخطّي: {inner}")
-            conn.commit()
-        logger.info("✅ تم التحقق من أعمدة سجل الأحداث")
-        return True
-    except Exception as e:
-        logger.error(f"❌ فشل إضافة أعمدة code_usage_logs: {e}")
-        return False
+    return _run_migrations(
+        "أعمدة code_usage_logs",
+        _USAGE_LOG_COLUMN_MIGRATIONS,
+        required_table="code_usage_logs",
+    )
 
 
 def _ensure_contacts_table() -> bool:
-    if engine is None:
-        return False
-    try:
-        with engine.connect() as conn:
-            for stmt in _CONTACTS_MIGRATIONS:
-                conn.execute(text(stmt))
-            conn.commit()
-        logger.info("✅ تم التحقق من جدول contacts")
-        return True
-    except Exception as e:
-        logger.error(f"❌ فشل إنشاء جدول contacts: {e}")
-        return False
+    return _run_migrations("جدول contacts", _CONTACTS_MIGRATIONS)
+
+
+def _ensure_recovery_codes_table() -> bool:
+    return _run_migrations("جدول recovery_codes", _RECOVERY_CODES_MIGRATIONS)
+
+
+def _ensure_binding_otps_table() -> bool:
+    return _run_migrations("جدول binding_otps", _BINDING_OTPS_MIGRATIONS)
+
+
+def _ensure_admin_audit_table() -> bool:
+    return _run_migrations("جدول admin_audit_log", _ADMIN_AUDIT_MIGRATIONS)
 
 
 def _backfill_data() -> bool:
-    if engine is None:
-        return False
-    try:
-        with engine.connect() as conn:
-            for stmt in _DATA_BACKFILL_MIGRATIONS:
-                try:
-                    conn.execute(text(stmt))
-                except Exception as inner:
-                    logger.warning(f"⚠️ تخطّي backfill: {inner}")
-            conn.commit()
-        logger.info("✅ تم ترحيل البيانات القديمة")
-        return True
-    except Exception as e:
-        logger.error(f"❌ فشل ترحيل البيانات: {e}")
-        return False
+    return _run_migrations("backfill البيانات القديمة", _DATA_BACKFILL_MIGRATIONS)
 
 
-# ═══════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════
 #  الفحص والتهيئة
-# ═══════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════
 
 def check_db_connection() -> tuple[bool, str]:
     if engine is None:
@@ -281,7 +397,6 @@ def check_db_connection() -> tuple[bool, str]:
 
 
 def init_db(max_retries: int = 10, delay: int = 3) -> bool:
-    """مهم في Docker/Render: ننتظر حتى تجهز قاعدة البيانات."""
     if engine is None:
         logger.error("❌ لا يمكن تهيئة قاعدة البيانات: engine غير موجود")
         return False
@@ -294,9 +409,13 @@ def init_db(max_retries: int = 10, delay: int = 3) -> bool:
                 Base.metadata.create_all(bind=engine)
                 logger.info("✅ تم الاتصال بقاعدة البيانات وإنشاء الجداول")
 
+                # ترتيب التنفيذ مهم: subscription_codes أولاً
                 _ensure_subscription_columns()
                 _ensure_usage_log_columns()
                 _ensure_contacts_table()
+                _ensure_recovery_codes_table()
+                _ensure_binding_otps_table()
+                _ensure_admin_audit_table()
                 _backfill_data()
 
                 return True
