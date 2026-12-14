@@ -1,6 +1,6 @@
 # ═══════════════════════════════════════════════════════════════════
 #  schemas.py — النسخة الكاملة
-#  متوافقة مع models.py (الاشتراكات + ربط الإيميل/الرقم + الاستعادة + التدقيق)
+#  متوافقة مع models.py + crud.py (يشمل الحقول الزمنية المشتقة)
 # ═══════════════════════════════════════════════════════════════════
 
 from pydantic import BaseModel, Field, ConfigDict, EmailStr, field_validator
@@ -67,7 +67,7 @@ class SubscriptionBase(BaseModel):
     updated_at: Optional[datetime] = None
     last_used_user_id: Optional[str] = None
 
-    # ===== جديد — ربط الإيميل/الرقم =====
+    # ===== ربط الإيميل/الرقم =====
     bound_email: Optional[str] = Field(default=None, max_length=190)
     bound_email_verified_at: Optional[int] = None
     bound_phone: Optional[str] = Field(default=None, max_length=40)
@@ -76,9 +76,15 @@ class SubscriptionBase(BaseModel):
     binding_updated_at: Optional[int] = None
     binding_updated_by: Optional[str] = Field(default=None, max_length=120)
 
-    # ===== جديد — قفل تفاؤلي + حماية زمنية =====
+    # ===== قفل تفاؤلي + حماية زمنية =====
     identity_version: int = 1
     last_seen_epoch_ms: Optional[int] = None
+
+    # ═══ جديد: الحقول الزمنية المشتقة ═══
+    elapsed_minutes: Optional[int] = None
+    remaining_seconds: Optional[int] = None
+    elapsed_seconds: Optional[int] = None
+    usage_percent: Optional[int] = None
 
 
 class SubscriptionCreate(SubscriptionBase):
@@ -90,14 +96,9 @@ class SubscriptionResponse(SubscriptionBase):
 
 
 # ═══════════════════════════════════════════════════════════
-#  تحديث الاشتراك — من التطبيق (لا يسمح بمسّ الحقول الحرجة)
+#  تحديث الاشتراك — من التطبيق
 # ═══════════════════════════════════════════════════════════
 class SubscriptionUpdate(BaseModel):
-    """
-    تحديث من التطبيق فقط. الحقول المحظورة هنا:
-      - account_id, recovery_secret_hash, bound_user_id, first_seen
-      - bound_email, bound_phone (تُدار من اللوحة فقط)
-    """
     plan_label: Optional[str] = None
     is_subscribed: Optional[bool] = None
     is_active: Optional[bool] = None
@@ -132,11 +133,9 @@ class SubscriptionUpdate(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════
-#  جديد — تعديل انتقائي من اللوحة (Admin PATCH)
-#  لا يسمح بمسّ الهوية الأصلية أو recovery_secret_hash
+#  تعديل انتقائي من اللوحة
 # ═══════════════════════════════════════════════════════════
 class AdminProfilePatch(BaseModel):
-    # الحقول المسموح للأدمن بتعديلها
     plan_label: Optional[str] = None
     is_subscribed: Optional[bool] = None
     is_active: Optional[bool] = None
@@ -148,14 +147,10 @@ class AdminProfilePatch(BaseModel):
     user_fullname: Optional[str] = Field(default=None, max_length=120)
     notes: Optional[str] = None
 
-    # ملخّص الزمن (epoch ms)
     subscription_started_at: Optional[int] = Field(default=None, ge=0)
     subscription_expires_at: Optional[int] = Field(default=None, ge=0)
 
-    # سبب التعديل (يُسجّل في admin_audit_log)
     reason: Optional[str] = Field(default=None, max_length=500)
-
-    # قفل تفاؤلي اختياري
     identity_version: Optional[int] = Field(default=None, ge=1)
 
     @field_validator("subscription_expires_at")
@@ -168,7 +163,7 @@ class AdminProfilePatch(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════
-#  جديد — ربط الإيميل / الرقم
+#  ربط الإيميل / الرقم
 # ═══════════════════════════════════════════════════════════
 class BindEmailRequest(BaseModel):
     email: EmailStr
@@ -187,7 +182,7 @@ class UnbindRequest(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════
-#  جديد — OTP
+#  OTP
 # ═══════════════════════════════════════════════════════════
 class OtpIssueRequest(BaseModel):
     channel: Literal["email", "sms"]
@@ -198,7 +193,7 @@ class OtpIssueRequest(BaseModel):
 class OtpIssueResponse(BaseModel):
     otp_id: int
     channel: str
-    target_masked: str          # مثال: a***@gmail.com أو +9665****1234
+    target_masked: str
     expires_at: int
     message: str
 
@@ -215,22 +210,18 @@ class OtpVerifyResponse(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════
-#  جديد — رمز الاستعادة
+#  رموز الاستعادة
 # ═══════════════════════════════════════════════════════════
 class IssueRecoveryCodeRequest(BaseModel):
     method: Literal["recovery_code", "email_otp", "sms_otp"] = "recovery_code"
-    ttl_days: int = Field(default=0, ge=0, le=365)   # 0 = بلا انتهاء
+    ttl_days: int = Field(default=0, ge=0, le=365)
     reason: Optional[str] = Field(default=None, max_length=500)
 
 
 class IssueRecoveryCodeResponse(BaseModel):
-    """
-    الرمز الخام (raw_code) يُعاد مرة واحدة فقط هنا.
-    بعدها لا يمكن استرجاعه — فقط code_prefix يظهر في اللوحة.
-    """
     recovery_id: int
-    raw_code: str               # RCV-XXXX-XXXX-XXXX — يُعرض مرة واحدة
-    code_prefix: str            # RCV-XXXX
+    raw_code: str
+    code_prefix: str
     issued_at: int
     expires_at: Optional[int] = None
     method: str
@@ -262,7 +253,7 @@ class RecoveryCodeListResponse(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════
-#  جديد — سجل التدقيق الإداري
+#  سجل التدقيق
 # ═══════════════════════════════════════════════════════════
 class AdminAuditItem(BaseModel):
     id: int
@@ -286,7 +277,7 @@ class AdminAuditListResponse(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════
-#  سجل الأحداث (كما هو)
+#  سجل الأحداث
 # ═══════════════════════════════════════════════════════════
 class UsageLogBase(BaseModel):
     code: Optional[str] = None
@@ -315,14 +306,9 @@ class UsageLogResponse(UsageLogBase):
 
 
 # ═══════════════════════════════════════════════════════════
-#  الاستعادة (من التطبيق — بالرمز القديم أو الجديد)
+#  الاستعادة
 # ═══════════════════════════════════════════════════════════
 class RestoreRequest(BaseModel):
-    """
-    يدعم طريقتين:
-      1) recovery_secret (السلوك القديم — recovery_secret_hash)
-      2) recovery_code (الرمز الجديد — RecoveryCode)
-    """
     recovery_secret: Optional[str] = Field(default=None, min_length=6, max_length=64)
     recovery_code: Optional[str] = Field(default=None, min_length=8, max_length=64)
     current_user_id: str = Field(..., min_length=1, max_length=128)
@@ -353,7 +339,7 @@ class RestoreResponse(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════
-#  التحقق الموحّد
+#  التحقق الموحد
 # ═══════════════════════════════════════════════════════════
 class SubscriptionCheckRequest(BaseModel):
     current_user_id: str
@@ -369,7 +355,7 @@ class SubscriptionCheckResponse(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════
-#  جهات الاتصال (كما هي)
+#  جهات الاتصال
 # ═══════════════════════════════════════════════════════════
 class ContactItem(BaseModel):
     id: Optional[int] = None
@@ -400,7 +386,7 @@ class ContactsResponse(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════
-#  طلبات التصدير (كما هي)
+#  التصدير
 # ═══════════════════════════════════════════════════════════
 class ExportRequest(BaseModel):
     format: str = Field(default="csv", pattern="^(csv|xlsx)$")
