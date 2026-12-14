@@ -58,7 +58,20 @@ class ConnectRequest(BaseModel):
     active_code: Optional[str] = None
     app_version: str = "1.0"
 
-    # اختياري — ربط عند الاتصال
+    # ═══ الحقول الزمنية (يرسلها التطبيق) ═══
+    elapsed_minutes: Optional[int] = None
+    elapsed_seconds: Optional[int] = None
+    remaining_minutes: Optional[int] = None
+    remaining_seconds: Optional[int] = None
+    subscription_started_at: Optional[int] = None
+    subscription_expires_at: Optional[int] = None
+
+    # ═══ الحساب والربط ═══
+    account_id: Optional[str] = None
+    account_type: Optional[str] = None
+    account_status: Optional[str] = None
+    recovery_secret_hash: Optional[str] = None
+    restore_count: Optional[int] = None
     bound_email: Optional[EmailStr] = None
     bound_phone: Optional[str] = Field(default=None, max_length=40)
 
@@ -81,7 +94,17 @@ class ActivateRequest(BaseModel):
     account_type: Optional[str] = None
     recovery_secret: Optional[str] = None
 
-    # اختياري — ربط عند التفعيل
+    # ═══ الحقول الزمنية ═══
+    elapsed_minutes: Optional[int] = None
+    elapsed_seconds: Optional[int] = None
+    remaining_minutes: Optional[int] = None
+    remaining_seconds: Optional[int] = None
+    subscription_started_at: Optional[int] = None
+    subscription_expires_at: Optional[int] = None
+
+    # ═══ الحساب والربط ═══
+    account_status: Optional[str] = None
+    recovery_secret_hash: Optional[str] = None
     bound_email: Optional[EmailStr] = None
     bound_phone: Optional[str] = Field(default=None, max_length=40)
 
@@ -97,6 +120,19 @@ class VerifyRequest(BaseModel):
     saved_contacts_count: int = 0
     used_quota_count: int = 0
 
+    # ═══ الحقول الزمنية (مهمة جدًا) ═══
+    elapsed_minutes: Optional[int] = None
+    elapsed_seconds: Optional[int] = None
+    remaining_minutes: Optional[int] = None
+    remaining_seconds: Optional[int] = None
+    subscription_started_at: Optional[int] = None
+    subscription_expires_at: Optional[int] = None
+
+    # ═══ الحساب ═══
+    account_id: Optional[str] = None
+    account_type: Optional[str] = None
+    account_status: Optional[str] = None
+
 
 class UsageRequest(BaseModel):
     code: str
@@ -106,6 +142,17 @@ class UsageRequest(BaseModel):
     used_contacts: int
     total_contacts: int
     plan_type: str = "SUBSCRIBED"
+
+    # ═══ الحقول الزمنية ═══
+    elapsed_minutes: Optional[int] = None
+    elapsed_seconds: Optional[int] = None
+    remaining_minutes: Optional[int] = None
+    remaining_seconds: Optional[int] = None
+    subscription_started_at: Optional[int] = None
+    subscription_expires_at: Optional[int] = None
+
+    account_id: Optional[str] = None
+    account_type: Optional[str] = None
 
 
 class ReviewRequest(BaseModel):
@@ -191,7 +238,7 @@ def _find_row_by_identity(db: Session, req: ConnectRequest) -> Optional[str]:
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  ⭐ الدالة الموحدة لبناء استجابة كاملة (التطبيق يتوقعها)
+#  ⭐ الدالة الموحدة لبناء استجابة كاملة
 # ═══════════════════════════════════════════════════════════════════
 
 def _build_subscription_response(
@@ -202,7 +249,7 @@ def _build_subscription_response(
 ) -> dict:
     """
     يبني استجابة SubscriptionApiResponse كاملة من صف subscription_codes.
-    يستخدمه connect و verify و activate لضمان اتساق كل الحقول.
+    يستخدمه connect و verify و activate و usage لضمان اتساق كل الحقول.
     """
     row = db.execute(text("""
         SELECT
@@ -223,7 +270,7 @@ def _build_subscription_response(
             bound_phone, bound_phone_verified_at,
             binding_method, binding_updated_at, binding_updated_by,
             recovery_secret_hash,
-            first_seen, last_seen
+            first_seen, last_seen, created_at
         FROM subscription_codes
         WHERE code = :code
     """), {"code": code.strip().upper()}).fetchone()
@@ -243,7 +290,13 @@ def _build_subscription_response(
     m = dict(row._mapping)
     now_ms = _now_ms()
     effective_expires = m.get("subscription_expires_at") or m.get("expires_at")
-    started = m.get("subscription_started_at") or m.get("activated_at")
+    started = (
+        m.get("subscription_started_at")
+        or m.get("activated_at")
+        or m.get("created_at")  # ← fallback مهم
+    )
+    if isinstance(started, datetime):
+        started = int(started.timestamp() * 1000)
     is_lifetime = bool(m.get("is_lifetime"))
 
     # حساب المتبقي
@@ -387,13 +440,6 @@ def _build_subscription_response(
 
 @router.post("/subscription/connect", dependencies=[Depends(verify_mobile_key)])
 def connect(req: ConnectRequest, db: Session = Depends(get_db)):
-    """
-    عند بدء التطبيق: يسجّل/يُحدّث الجهاز.
-    - إذا وُجد صف → يحدّثه.
-    - إذا لا → يُنشئ صفاً جديداً بكود مؤقت DEV-XXXX.
-    - يدعم ربط إيميل/رقم عند الاتصال (اختياري).
-    - يعيد كل حقول SubscriptionApiResponse.
-    """
     code = _find_row_by_identity(db, req)
     now_ms = _now_ms()
 
@@ -401,7 +447,7 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
     bound_phone = (req.bound_phone.strip() if req.bound_phone else None)
 
     if code:
-        # تحديث + ربط اختياري للإيميل/الرقم
+        # تحديث + تخزين الحقول الزمنية من التطبيق
         db.execute(text("""
             UPDATE subscription_codes SET
                 current_user_id = COALESCE(NULLIF(current_user_id, ''), :user_id),
@@ -431,6 +477,10 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
                 binding_method = CASE
                     WHEN binding_method IS NULL AND (:bound_email IS NOT NULL OR :bound_phone IS NOT NULL)
                     THEN 'app_connect' ELSE binding_method END,
+                activated_at = COALESCE(activated_at, :req_started, :now_ms),
+                subscription_started_at = COALESCE(subscription_started_at, :req_started, :now_ms),
+                subscription_expires_at = COALESCE(subscription_expires_at, :req_expires),
+                remaining_minutes = COALESCE(:req_remaining, remaining_minutes),
                 identity_version = COALESCE(identity_version, 1) + 1,
                 last_seen_epoch_ms = GREATEST(
                     COALESCE(last_seen_epoch_ms, 0), :now_ms
@@ -443,6 +493,9 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
             "code": code,
             "bound_email": bound_email,
             "bound_phone": bound_phone,
+            "req_started": req.subscription_started_at,
+            "req_expires": req.subscription_expires_at,
+            "req_remaining": req.remaining_minutes,
             "now_ms": now_ms,
         })
     else:
@@ -462,7 +515,8 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
                 account_status, restore_count,
                 bound_email, bound_phone,
                 bound_email_verified_at, bound_phone_verified_at,
-                binding_method, identity_version, last_seen_epoch_ms
+                binding_method, identity_version, last_seen_epoch_ms,
+                subscription_started_at, subscription_expires_at, remaining_minutes
             ) VALUES (
                 :code, 'FREE', TRUE, FALSE, FALSE, FALSE,
                 43200, NULL, 0,
@@ -480,19 +534,22 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
                 CASE WHEN :bound_phone IS NOT NULL THEN :now_ms ELSE NULL END,
                 CASE WHEN (:bound_email IS NOT NULL OR :bound_phone IS NOT NULL)
                      THEN 'app_connect' ELSE NULL END,
-                1, :now_ms
+                1, :now_ms,
+                :req_started, :req_expires, :req_remaining
             )
         """), {
             **req.model_dump(exclude={"bound_email", "bound_phone"}),
             "code": code,
             "bound_email": bound_email,
             "bound_phone": bound_phone,
+            "req_started": req.subscription_started_at or now_ms,
+            "req_expires": req.subscription_expires_at,
+            "req_remaining": req.remaining_minutes,
             "now_ms": now_ms,
         })
 
     db.commit()
 
-    # تسجيل الحدث
     crud.log_event(
         db=db, event_type="DEVICE_CONNECTED", result="success",
         message="اتصال جهاز جديد",
@@ -503,7 +560,6 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
         network_type=req.network_type,
     )
 
-    # ═══ إرجاع كل الحقول ═══
     return _build_subscription_response(
         db, code,
         status_override="connected",
@@ -513,12 +569,6 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
 
 @router.post("/subscription/activate", dependencies=[Depends(verify_mobile_key)])
 def activate(req: ActivateRequest, db: Session = Depends(get_db)):
-    """
-    يفعّل كود اشتراك ويربطه بالحساب والجهاز.
-    - أولوية الرفض للحساب (إيميل/رقم) على الجهاز.
-    - عند النجاح: يسجّل CODE_ACTIVATED + يحسب expires/remaining.
-    - يعيد كل حقول SubscriptionApiResponse.
-    """
     code_clean = req.code.strip().upper()
 
     row = db.execute(text("""
@@ -546,7 +596,6 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
     req_email = (str(req.bound_email).strip().lower() if req.bound_email else None)
     req_phone = (req.bound_phone.strip() if req.bound_phone else None)
 
-    # ═══ التحقق من الإيميل (أولوية أعلى) ═══
     if bound_email_db and req_email and bound_email_db != req_email:
         crud.log_event(
             db=db, event_type="CODE_ACTIVATION_FAILED", result="failed",
@@ -560,7 +609,6 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
             "code": code_clean,
         }
 
-    # ═══ التحقق من الرقم ═══
     if bound_phone_db and req_phone and bound_phone_db != req_phone:
         crud.log_event(
             db=db, event_type="CODE_ACTIVATION_FAILED", result="failed",
@@ -574,7 +622,6 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
             "code": code_clean,
         }
 
-    # ═══ التحقق من account_id ═══
     if account_id_db and req.account_id and account_id_db != req.account_id.strip().lower():
         crud.log_event(
             db=db, event_type="CODE_ACTIVATION_FAILED", result="failed",
@@ -588,7 +635,6 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
             "code": code_clean,
         }
 
-    # ═══ التحقق من الجهاز (ثانوي) ═══
     if (bound_user and bound_user != req.user_id
             and not account_id_db
             and not bound_email_db
@@ -606,8 +652,8 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
         }
 
     now_ms = _now_ms()
-    started_ms = _activated_at or now_ms
-    expires_ms = expires_at
+    started_ms = _activated_at or req.subscription_started_at or now_ms
+    expires_ms = expires_at or req.subscription_expires_at
     if not expires_ms and duration_minutes:
         expires_ms = started_ms + (duration_minutes * 60 * 1000)
 
@@ -615,7 +661,6 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
     if req.recovery_secret:
         recovery_hash = _hash_secret(req.recovery_secret)
 
-    # احترام الحالة الإدارية الحالية (لا نُلغي إيقافًا)
     effective_status = current_status if current_status == "suspended" else "active"
 
     db.execute(text("""
@@ -698,7 +743,6 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
         },
     )
 
-    # ═══ إرجاع كل الحقول ═══
     return _build_subscription_response(
         db, code_clean,
         status_override="activated",
@@ -708,15 +752,9 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
 
 @router.post("/subscription/verify", dependencies=[Depends(verify_mobile_key)])
 def verify(req: VerifyRequest, db: Session = Depends(get_db)):
-    """
-    التحقق من صلاحية الكود.
-    يعيد كل الحقول — بما فيها plan_label, expires_at, remaining_minutes,
-    account_id, email, phone, max_contacts, إلخ.
-    """
     code_clean = req.code.strip().upper()
     now_ms = _now_ms()
 
-    # هل الصف موجود؟
     exists = db.execute(
         text("SELECT 1 FROM subscription_codes WHERE code = :code"),
         {"code": code_clean},
@@ -729,7 +767,7 @@ def verify(req: VerifyRequest, db: Session = Depends(get_db)):
             "code": code_clean,
         }
 
-    # تحديث آخر ظهور والعدادات
+    # تحديث + تخزين الحقول الزمنية من التطبيق
     db.execute(text("""
         UPDATE subscription_codes SET
             last_seen = NOW(),
@@ -737,6 +775,9 @@ def verify(req: VerifyRequest, db: Session = Depends(get_db)):
             public_ip = :ip,
             local_ip = :lip,
             device_model = :dm,
+            subscription_started_at = COALESCE(:req_started, subscription_started_at),
+            subscription_expires_at = COALESCE(:req_expires, subscription_expires_at),
+            remaining_minutes = COALESCE(:req_remaining, remaining_minutes),
             last_seen_epoch_ms = GREATEST(COALESCE(last_seen_epoch_ms, 0), :now_ms),
             updated_at = NOW()
         WHERE code = :code
@@ -747,13 +788,14 @@ def verify(req: VerifyRequest, db: Session = Depends(get_db)):
         "dm": req.device_model,
         "code": code_clean,
         "now_ms": now_ms,
+        "req_started": req.subscription_started_at,
+        "req_expires": req.subscription_expires_at,
+        "req_remaining": req.remaining_minutes,
     })
     db.commit()
 
-    # ═══ بناء استجابة كاملة ═══
     response = _build_subscription_response(db, code_clean)
 
-    # التحقق من user_id (يجب أن يطابق)
     sub = crud.get_subscription(db, code_clean)
     if sub:
         if sub.current_user_id and sub.current_user_id != req.user_id:
@@ -767,7 +809,6 @@ def verify(req: VerifyRequest, db: Session = Depends(get_db)):
             response["status"] = "suspended"
             response["message"] = "الحساب مربوط بجهاز آخر — يرجى الاستعادة"
 
-    # تسجيل الحدث
     crud.log_event(
         db=db, event_type="SUBSCRIPTION_CHECK",
         result=("success" if response["valid"] else "failed"),
@@ -784,7 +825,6 @@ def verify(req: VerifyRequest, db: Session = Depends(get_db)):
 
 @router.post("/subscription/usage", dependencies=[Depends(verify_mobile_key)])
 def usage(req: UsageRequest, db: Session = Depends(get_db)):
-    """تحديث عدّاد استخدام الحصص."""
     code_clean = req.code.strip().upper()
     now_ms = _now_ms()
 
@@ -792,11 +832,21 @@ def usage(req: UsageRequest, db: Session = Depends(get_db)):
         UPDATE subscription_codes SET
             saved_contacts_count = :used,
             used_contacts = :used,
+            subscription_started_at = COALESCE(:req_started, subscription_started_at),
+            subscription_expires_at = COALESCE(:req_expires, subscription_expires_at),
+            remaining_minutes = COALESCE(:req_remaining, remaining_minutes),
             last_seen_epoch_ms = GREATEST(COALESCE(last_seen_epoch_ms, 0), :now_ms),
             last_seen = NOW(),
             updated_at = NOW()
         WHERE code = :code
-    """), {"used": req.used_contacts, "code": code_clean, "now_ms": now_ms})
+    """), {
+        "used": req.used_contacts,
+        "code": code_clean,
+        "now_ms": now_ms,
+        "req_started": req.subscription_started_at,
+        "req_expires": req.subscription_expires_at,
+        "req_remaining": req.remaining_minutes,
+    })
     db.commit()
 
     response = _build_subscription_response(db, code_clean)
@@ -807,7 +857,6 @@ def usage(req: UsageRequest, db: Session = Depends(get_db)):
 
 @router.post("/subscription/review-request", dependencies=[Depends(verify_mobile_key)])
 def review_request(req: ReviewRequest, db: Session = Depends(get_db)):
-    """استقبال طلب مراجعة/تفعيل يدوي."""
     code = f"REV-{_uuid.uuid4().hex[:12].upper()}"
     now_ms = _now_ms()
 
@@ -862,10 +911,6 @@ def review_request(req: ReviewRequest, db: Session = Depends(get_db)):
 
 @router.post("/subscription/restore", dependencies=[Depends(verify_mobile_key)])
 def restore(req: RestoreRequestMobile, db: Session = Depends(get_db)):
-    """
-    - recovery_code (جديد) → عبر crud.restore_by_code
-    - recovery_secret (قديم) → عبر crud.restore_by_secret
-    """
     if req.recovery_code:
         result = crud.restore_by_code(
             db=db,
@@ -912,11 +957,6 @@ def restore(req: RestoreRequestMobile, db: Session = Depends(get_db)):
     dependencies=[Depends(verify_mobile_key)],
 )
 def request_recovery_code(req: RecoveryCodeRequestBody, db: Session = Depends(get_db)):
-    """
-    يسمح للتطبيق بطلب إصدار رمز استعادة.
-    الرمز الخام يُعاد مرة واحدة فقط.
-    ⚠️ في الإنتاج: أضف تحققًا إضافيًا (OTP على الإيميل/الرقم) قبل الإصدار.
-    """
     sub = crud.get_subscription(db, req.code)
     if not sub:
         raise HTTPException(status_code=404, detail="الكود غير موجود")
