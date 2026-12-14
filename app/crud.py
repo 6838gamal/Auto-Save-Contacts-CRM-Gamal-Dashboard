@@ -1,7 +1,6 @@
 # ═══════════════════════════════════════════════════════════════════
-#  crud.py — النسخة الموحّدة الكاملة
-#  يشمل: الاشتراكات + الاستعادة + الأحداث + التصدير + الأجهزة
-#         + الإدارة (PATCH، ربط الإيميل/الرقم، OTP، رموز الاستعادة، التدقيق)
+#  crud.py — النسخة الكاملة
+#  يشمل: حساب الحقول الزمنية (elapsed/remaining/usage_percent)
 # ═══════════════════════════════════════════════════════════════════
 
 from sqlalchemy.orm import Session
@@ -22,7 +21,6 @@ from . import models, schemas
 # ═══════════════════════════════════════════════════════════════════
 
 def get_subscriptions(db: Session, skip: int = 0, limit: int = 1000):
-    """النسخة القديمة (ORM) — للتوافق."""
     return (
         db.query(models.Subscription)
         .order_by(models.Subscription.created_at.desc())
@@ -32,8 +30,46 @@ def get_subscriptions(db: Session, skip: int = 0, limit: int = 1000):
     )
 
 
+def _compute_time_fields(item: dict) -> dict:
+    """يحسب الحقول الزمنية المشتقة (elapsed, remaining, usage_percent)."""
+    now_ms = int(datetime.utcnow().timestamp() * 1000)
+    started = item.get("subscription_started_at") or item.get("activated_at")
+    expires = item.get("subscription_expires_at") or item.get("expires_at")
+    duration = item.get("duration_minutes")
+
+    # elapsed
+    if started:
+        elapsed_ms = now_ms - int(started)
+        item["elapsed_minutes"] = max(0, elapsed_ms // 60000)
+        item["elapsed_seconds"] = max(0, elapsed_ms // 1000)
+    else:
+        item["elapsed_minutes"] = None
+        item["elapsed_seconds"] = None
+
+    # remaining
+    if expires:
+        remaining_ms = int(expires) - now_ms
+        item["remaining_seconds"] = max(0, remaining_ms // 1000)
+        if item.get("remaining_minutes") is None:
+            item["remaining_minutes"] = max(0, remaining_ms // 60000)
+    else:
+        item["remaining_seconds"] = None
+
+    # usage percent
+    if started and expires and duration:
+        total_ms = int(expires) - int(started)
+        if total_ms > 0:
+            elapsed_ms = max(0, now_ms - int(started))
+            item["usage_percent"] = min(100, int((elapsed_ms / total_ms) * 100))
+        else:
+            item["usage_percent"] = None
+    else:
+        item["usage_percent"] = None
+
+    return item
+
+
 def get_subscriptions_full(db: Session, skip: int = 0, limit: int = 1000):
-    """النسخة الكاملة: كل الأعمدة + آخر جهاز استخدم الكود."""
     has_log = _table_exists(db, "code_usage_logs")
 
     if has_log:
@@ -56,18 +92,23 @@ def get_subscriptions_full(db: Session, skip: int = 0, limit: int = 1000):
             OFFSET :skip LIMIT :limit
         """)
         rows = db.execute(sql, {"skip": skip, "limit": limit}).fetchall()
-        return [_serialize_full_row(r) for r in rows]
+        result = [_serialize_full_row(r) for r in rows]
+    else:
+        sql = text(f"""
+            SELECT {_DEVICE_COLUMNS_SQL}
+            FROM subscription_codes
+            ORDER BY created_at DESC
+            OFFSET :skip LIMIT :limit
+        """)
+        rows = db.execute(sql, {"skip": skip, "limit": limit}).fetchall()
+        result = [_serialize_full_row(r) for r in rows]
+        for item in result:
+            item.setdefault("last_used_user_id", None)
 
-    sql = text(f"""
-        SELECT {_DEVICE_COLUMNS_SQL}
-        FROM subscription_codes
-        ORDER BY created_at DESC
-        OFFSET :skip LIMIT :limit
-    """)
-    rows = db.execute(sql, {"skip": skip, "limit": limit}).fetchall()
-    result = [_serialize_full_row(r) for r in rows]
+    # ═══ حساب الحقول الزمنية ═══
     for item in result:
-        item.setdefault("last_used_user_id", None)
+        _compute_time_fields(item)
+
     return result
 
 
@@ -140,6 +181,9 @@ def is_subscription_active(db: Session, current_user_id: str) -> bool:
 
 def create_subscription(db: Session, sub: schemas.SubscriptionCreate):
     data = sub.model_dump()
+    # احذف الحقول المشتقة (غير موجودة في DB)
+    for f in ("elapsed_minutes", "remaining_seconds", "elapsed_seconds", "usage_percent"):
+        data.pop(f, None)
     if data.get("code"):
         data["code"] = data["code"].strip().upper()
     if data.get("account_id"):
@@ -225,7 +269,7 @@ def rename_subscription_code(db: Session, old_code: str, new_code: str):
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  سجل الأحداث — موحّد
+#  سجل الأحداث
 # ═══════════════════════════════════════════════════════════════════
 
 def log_event(
@@ -417,7 +461,6 @@ def restore_by_code(
     local_ip: str = None,
     public_ip: str = None,
 ):
-    """الاستعادة عبر رمز الاستعادة الجديد (RecoveryCode)."""
     rc = validate_recovery_code(db, raw_code)
     if not rc:
         log_event(
@@ -464,7 +507,6 @@ def _commit_restore(
     local_ip: str = None,
     public_ip: str = None,
 ):
-    """المنطق المشترك للاستعادة بعد التحقق من الرمز."""
     now_ms = int(datetime.utcnow().timestamp() * 1000)
     old_user_id = sub.current_user_id or sub.bound_user_id
 
@@ -544,38 +586,61 @@ def export_subscriptions_rows(db: Session, codes: list = None):
         code_list = [c.strip().upper() for c in codes if c.strip()]
         subs = [get_subscription(db, c) for c in code_list]
         subs = [s for s in subs if s]
-        return [{
-            "code": s.code,
-            "plan_label": s.plan_label,
-            "account_id": s.account_id,
-            "account_type": s.account_type,
-            "user_fullname": s.user_fullname,
-            "current_user_id": s.current_user_id,
-            "bound_user_id": s.bound_user_id,
-            "account_status": s.account_status,
-            "restore_count": s.restore_count,
-            "last_restored_at": s.last_restored_at,
-            "subscription_started_at": s.subscription_started_at,
-            "subscription_expires_at": s.subscription_expires_at,
-            "remaining_minutes": s.remaining_minutes,
-            "device_model": s.device_model,
-            "os_version": s.os_version,
-            "public_ip": s.public_ip,
-            "local_ip": s.local_ip,
-            "network_type": s.network_type,
-            "location_info": s.location_info,
-            "used_contacts": s.used_contacts,
-            "max_contacts": s.max_contacts,
-            "first_seen": s.first_seen.isoformat() if s.first_seen else None,
-            "last_seen": s.last_seen.isoformat() if s.last_seen else None,
-            "install_uuid": s.install_uuid,
-            "app_version": s.app_version,
-            "expires_at": s.expires_at,
-            "is_active": s.is_active,
-            # جديد
-            "bound_email": s.bound_email,
-            "bound_phone": s.bound_phone,
-        } for s in subs]
+        now_ms = int(datetime.utcnow().timestamp() * 1000)
+        result = []
+        for s in subs:
+            started = s.subscription_started_at or s.activated_at
+            expires = s.subscription_expires_at or s.expires_at
+            elapsed_mins = None
+            remaining_mins = s.remaining_minutes
+            remaining_secs = None
+            usage_pct = None
+            if started:
+                elapsed_mins = max(0, (now_ms - int(started)) // 60000)
+            if expires:
+                remaining_secs = max(0, (int(expires) - now_ms) // 1000)
+                if remaining_mins is None:
+                    remaining_mins = max(0, (int(expires) - now_ms) // 60000)
+            if started and expires:
+                total = int(expires) - int(started)
+                if total > 0:
+                    usage_pct = min(100, int(((now_ms - int(started)) / total) * 100))
+
+            result.append({
+                "code": s.code,
+                "plan_label": s.plan_label,
+                "account_id": s.account_id,
+                "account_type": s.account_type,
+                "user_fullname": s.user_fullname,
+                "current_user_id": s.current_user_id,
+                "bound_user_id": s.bound_user_id,
+                "account_status": s.account_status,
+                "restore_count": s.restore_count,
+                "last_restored_at": s.last_restored_at,
+                "subscription_started_at": s.subscription_started_at,
+                "subscription_expires_at": s.subscription_expires_at,
+                "remaining_minutes": remaining_mins,
+                "elapsed_minutes": elapsed_mins,
+                "remaining_seconds": remaining_secs,
+                "usage_percent": usage_pct,
+                "device_model": s.device_model,
+                "os_version": s.os_version,
+                "public_ip": s.public_ip,
+                "local_ip": s.local_ip,
+                "network_type": s.network_type,
+                "location_info": s.location_info,
+                "used_contacts": s.used_contacts,
+                "max_contacts": s.max_contacts,
+                "first_seen": s.first_seen.isoformat() if s.first_seen else None,
+                "last_seen": s.last_seen.isoformat() if s.last_seen else None,
+                "install_uuid": s.install_uuid,
+                "app_version": s.app_version,
+                "expires_at": s.expires_at,
+                "is_active": s.is_active,
+                "bound_email": s.bound_email,
+                "bound_phone": s.bound_phone,
+            })
+        return result
     return get_subscriptions_full(db, skip=0, limit=100000)
 
 
@@ -635,6 +700,7 @@ _DEVICE_COLUMNS_SQL = """
     binding_updated_by,
     identity_version,
     last_seen_epoch_ms,
+    recovery_secret_hash,
     first_seen,
     last_seen
 """
@@ -654,7 +720,10 @@ def get_devices(db: Session, skip: int = 0, limit: int = 500):
         OFFSET :skip LIMIT :limit
     """)
     rows = db.execute(sql, {"skip": skip, "limit": limit}).fetchall()
-    return [_serialize_full_row(r) for r in rows]
+    result = [_serialize_full_row(r) for r in rows]
+    for item in result:
+        _compute_time_fields(item)
+    return result
 
 
 def get_device(db: Session, device_id: str):
@@ -672,7 +741,11 @@ def get_device(db: Session, device_id: str):
         LIMIT 1
     """)
     row = db.execute(sql, {"device_id": device_id}).fetchone()
-    return _serialize_full_row(row) if row else None
+    if not row:
+        return None
+    result = _serialize_full_row(row)
+    _compute_time_fields(result)
+    return result
 
 
 def search_devices(db: Session, query: str, limit: int = 50):
@@ -699,7 +772,10 @@ def search_devices(db: Session, query: str, limit: int = 50):
         LIMIT :limit
     """)
     rows = db.execute(sql, {"q": q, "limit": limit}).fetchall()
-    return [_serialize_full_row(r) for r in rows]
+    result = [_serialize_full_row(r) for r in rows]
+    for item in result:
+        _compute_time_fields(item)
+    return result
 
 
 def get_ips_for_device(db: Session, device_id: str, limit: int = 20):
@@ -791,7 +867,7 @@ def list_audit_log(
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  الإدارة — PATCH انتقائي للبروفايل
+#  الإدارة — PATCH انتقائي
 # ═══════════════════════════════════════════════════════════════════
 
 _IMMUTABLE_FIELDS = {
@@ -858,7 +934,7 @@ def admin_patch_profile(
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  الإدارة — ربط الإيميل / الرقم
+#  الإدارة — ربط الإيميل/الرقم
 # ═══════════════════════════════════════════════════════════════════
 
 def bind_email(
@@ -1226,7 +1302,7 @@ def mark_recovery_code_used(db: Session, recovery_id: int):
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  أدوات مساعدة داخلية
+#  أدوات مساعدة
 # ═══════════════════════════════════════════════════════════════════
 
 def _now_ms() -> int:
