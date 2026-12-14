@@ -1,16 +1,19 @@
 # ═══════════════════════════════════════════════════════════════════
 #  routers/mobile_api.py — النسخة الكاملة النهائية
 #  متوافقة مع: models.py + crud.py + schemas.py + database.py
-#  تُرجع كل الحقول التي يتوقعها التطبيق في SubscriptionApiResponse
+#  تشمل: connect/activate/verify/usage/review/restore
+#         + recover-identity (استعادة الهوية عبر الإيميل/الجوال)
 # ═══════════════════════════════════════════════════════════════════
 
 import os
 import uuid as _uuid
 import hashlib
+import json
+import secrets
 from typing import Optional, Any
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
@@ -58,7 +61,7 @@ class ConnectRequest(BaseModel):
     active_code: Optional[str] = None
     app_version: str = "1.0"
 
-    # ═══ الحقول الزمنية (يرسلها التطبيق) ═══
+    # ═══ الحقول الزمنية ═══
     elapsed_minutes: Optional[int] = None
     elapsed_seconds: Optional[int] = None
     remaining_minutes: Optional[int] = None
@@ -120,7 +123,7 @@ class VerifyRequest(BaseModel):
     saved_contacts_count: int = 0
     used_quota_count: int = 0
 
-    # ═══ الحقول الزمنية (مهمة جدًا) ═══
+    # ═══ الحقول الزمنية ═══
     elapsed_minutes: Optional[int] = None
     elapsed_seconds: Optional[int] = None
     remaining_minutes: Optional[int] = None
@@ -195,6 +198,78 @@ class RecoveryCodeRequestBody(BaseModel):
 
 
 # ═══════════════════════════════════════════════════════════════════
+#  ⭐ Pydantic Models — استعادة الهوية بعد الفورمات
+# ═══════════════════════════════════════════════════════════════════
+
+class RecoverIdentityRequest(BaseModel):
+    """طلب استعادة الهوية عبر الإيميل أو الجوال."""
+    email: Optional[EmailStr] = None
+    phone: Optional[str] = Field(default=None, max_length=40)
+    current_user_id: str  # المعرف الجديد (بعد الفورمات)
+    android_id: Optional[str] = None
+    install_uuid: Optional[str] = None
+    device_model: Optional[str] = None
+    os_version: Optional[str] = None
+    public_ip: Optional[str] = None
+    local_ip: Optional[str] = None
+    network_type: Optional[str] = None
+
+    @field_validator("phone")
+    @classmethod
+    def _at_least_one(cls, v, info):
+        email = info.data.get("email")
+        if not v and not email:
+            raise ValueError("يجب إرسال email أو phone")
+        return v
+
+
+class RecoverIdentityResponse(BaseModel):
+    """استجابة البحث عن الهوية القديمة."""
+    found: bool
+    message: str
+    old_user_id: Optional[str] = None
+    account_id: Optional[str] = None
+    account_type: Optional[str] = None
+    plan_label: Optional[str] = None
+    subscription_expires_at: Optional[int] = None
+    remaining_minutes: Optional[int] = None
+    device_model: Optional[str] = None
+    user_fullname: Optional[str] = None
+    bound_email: Optional[str] = None
+    bound_phone: Optional[str] = None
+    restore_count: Optional[int] = None
+    confirm_token: Optional[str] = None
+    confirm_expires_at: Optional[int] = None
+
+
+class ConfirmRecoverIdentityRequest(BaseModel):
+    """تأكيد الاستعادة بعد موافقة المستخدم."""
+    confirm_token: str
+    current_user_id: str
+    android_id: Optional[str] = None
+    install_uuid: Optional[str] = None
+    device_model: Optional[str] = None
+    os_version: Optional[str] = None
+    public_ip: Optional[str] = None
+    local_ip: Optional[str] = None
+    network_type: Optional[str] = None
+
+
+class ConfirmRecoverIdentityResponse(BaseModel):
+    """نتيجة تأكيد الاستعادة."""
+    success: bool
+    message: str
+    old_user_id: Optional[str] = None
+    current_user_id: Optional[str] = None
+    account_id: Optional[str] = None
+    account_status: Optional[str] = None
+    subscription_expires_at: Optional[int] = None
+    remaining_minutes: Optional[int] = None
+    plan_label: Optional[str] = None
+    synced: bool = False
+
+
+# ═══════════════════════════════════════════════════════════════════
 #  دوال مساعدة
 # ═══════════════════════════════════════════════════════════════════
 
@@ -247,10 +322,6 @@ def _build_subscription_response(
     status_override: Optional[str] = None,
     message_override: Optional[str] = None,
 ) -> dict:
-    """
-    يبني استجابة SubscriptionApiResponse كاملة من صف subscription_codes.
-    يستخدمه connect و verify و activate و usage لضمان اتساق كل الحقول.
-    """
     row = db.execute(text("""
         SELECT
             code, plan_label, is_subscribed, is_active, is_trial, is_lifetime,
@@ -293,13 +364,12 @@ def _build_subscription_response(
     started = (
         m.get("subscription_started_at")
         or m.get("activated_at")
-        or m.get("created_at")  # ← fallback مهم
+        or m.get("created_at")
     )
     if isinstance(started, datetime):
         started = int(started.timestamp() * 1000)
     is_lifetime = bool(m.get("is_lifetime"))
 
-    # حساب المتبقي
     remaining_secs = None
     remaining_mins = m.get("remaining_minutes")
     if is_lifetime:
@@ -309,14 +379,12 @@ def _build_subscription_response(
         remaining_secs = max(0, (int(effective_expires) - now_ms) // 1000)
         remaining_mins = remaining_secs // 60
 
-    # حساب elapsed
     elapsed_secs = None
     elapsed_mins = None
     if started:
         elapsed_secs = max(0, (now_ms - int(started)) // 1000)
         elapsed_mins = elapsed_secs // 60
 
-    # تحديد الحالة الفعلية
     account_status = m.get("account_status") or "active"
     is_expired = bool(
         not is_lifetime
@@ -355,7 +423,6 @@ def _build_subscription_response(
         message_value = "الاشتراك غير فعّال"
 
     return {
-        # ═══ الحقول الأساسية ═══
         "valid": final_active,
         "is_subscribed": bool(m.get("is_subscribed")),
         "is_active": bool(m.get("is_active")),
@@ -366,8 +433,6 @@ def _build_subscription_response(
         "code": m.get("code", ""),
         "plan_label": m.get("plan_label", ""),
         "plan_type": m.get("account_type") or "FREE",
-
-        # ═══ المدة والحدود ═══
         "duration_minutes": m.get("duration_minutes") or 0,
         "max_contacts": m.get("max_contacts"),
         "used_contacts": m.get("used_contacts") or 0,
@@ -375,8 +440,6 @@ def _build_subscription_response(
         "free_contacts_used": m.get("free_contacts_used") or 0,
         "free_contacts_limit": m.get("free_contacts_limit") or 100,
         "free_tier_exhausted": bool(m.get("free_tier_exhausted")),
-
-        # ═══ الزمن ═══
         "activated_at": m.get("activated_at"),
         "subscription_started_at": started,
         "expires_at": effective_expires,
@@ -385,13 +448,9 @@ def _build_subscription_response(
         "remaining_seconds": remaining_secs,
         "elapsed_minutes": elapsed_mins,
         "elapsed_seconds": elapsed_secs,
-
-        # ═══ الحساب ═══
         "account_id": m.get("account_id"),
         "account_type": m.get("account_type"),
         "account_status": account_status,
-
-        # ═══ الربط ═══
         "email": m.get("bound_email"),
         "phone": m.get("bound_phone"),
         "bound_email": m.get("bound_email"),
@@ -401,8 +460,6 @@ def _build_subscription_response(
         "binding_method": m.get("binding_method"),
         "binding_updated_at": m.get("binding_updated_at"),
         "binding_updated_by": m.get("binding_updated_by"),
-
-        # ═══ الهوية والجهاز ═══
         "recovery_secret_hash": m.get("recovery_secret_hash"),
         "bound_user_id": m.get("bound_user_id"),
         "current_user_id": m.get("current_user_id"),
@@ -416,18 +473,12 @@ def _build_subscription_response(
         "device_model": m.get("device_model"),
         "os_version": m.get("os_version"),
         "network_type": m.get("network_type"),
-
-        # ═══ الاستعادة ═══
         "restore_count": m.get("restore_count") or 0,
         "suspended_at": m.get("suspended_at"),
         "restore_requested_at": m.get("restore_requested_at"),
         "last_restored_at": m.get("last_restored_at"),
-
-        # ═══ إعدادات ═══
         "enforce_ip_lock": False,
         "prevent_duplicate_per_device": True,
-
-        # ═══ إضافي ═══
         "app_version": m.get("app_version"),
         "first_seen": m.get("first_seen").isoformat() if m.get("first_seen") else None,
         "last_seen": m.get("last_seen").isoformat() if m.get("last_seen") else None,
@@ -447,7 +498,6 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
     bound_phone = (req.bound_phone.strip() if req.bound_phone else None)
 
     if code:
-        # تحديث + تخزين الحقول الزمنية من التطبيق
         db.execute(text("""
             UPDATE subscription_codes SET
                 current_user_id = COALESCE(NULLIF(current_user_id, ''), :user_id),
@@ -482,9 +532,7 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
                 subscription_expires_at = COALESCE(subscription_expires_at, :req_expires),
                 remaining_minutes = COALESCE(:req_remaining, remaining_minutes),
                 identity_version = COALESCE(identity_version, 1) + 1,
-                last_seen_epoch_ms = GREATEST(
-                    COALESCE(last_seen_epoch_ms, 0), :now_ms
-                ),
+                last_seen_epoch_ms = GREATEST(COALESCE(last_seen_epoch_ms, 0), :now_ms),
                 last_seen = NOW(),
                 updated_at = NOW()
             WHERE code = :code
@@ -767,7 +815,6 @@ def verify(req: VerifyRequest, db: Session = Depends(get_db)):
             "code": code_clean,
         }
 
-    # تحديث + تخزين الحقول الزمنية من التطبيق
     db.execute(text("""
         UPDATE subscription_codes SET
             last_seen = NOW(),
@@ -906,7 +953,7 @@ def review_request(req: ReviewRequest, db: Session = Depends(get_db)):
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  الاستعادة
+#  الاستعادة (recovery_code / recovery_secret)
 # ═══════════════════════════════════════════════════════════════════
 
 @router.post("/subscription/restore", dependencies=[Depends(verify_mobile_key)])
@@ -948,10 +995,6 @@ def restore(req: RestoreRequestMobile, db: Session = Depends(get_db)):
     return result
 
 
-# ═══════════════════════════════════════════════════════════════════
-#  طلب إصدار رمز استعادة من التطبيق
-# ═══════════════════════════════════════════════════════════════════
-
 @router.post(
     "/subscription/recovery-code/request",
     dependencies=[Depends(verify_mobile_key)],
@@ -987,6 +1030,283 @@ def request_recovery_code(req: RecoveryCodeRequestBody, db: Session = Depends(ge
         "method": result["method"],
         "message": "احفظ هذا الرمز في مكان آمن — لن يُعرض مرة أخرى",
     }
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  ⭐ استعادة الهوية بعد الفورمات (عبر الإيميل/الجوال)
+# ═══════════════════════════════════════════════════════════════════
+
+@router.post(
+    "/subscription/recover-identity",
+    response_model=RecoverIdentityResponse,
+    dependencies=[Depends(verify_mobile_key)],
+)
+def recover_identity(req: RecoverIdentityRequest, db: Session = Depends(get_db)):
+    """
+    الخطوة 1: البحث عن الهوية القديمة عبر الإيميل أو الجوال.
+    - إن وُجد → يعيد بيانات الاشتراك + confirm_token (صالح 5 دقائق).
+    - إن لم يوجد → found=False.
+    """
+    now_ms = _now_ms()
+    email = (str(req.email).strip().lower() if req.email else None)
+    phone = (req.phone.strip() if req.phone else None)
+
+    if not email and not phone:
+        raise HTTPException(status_code=400, detail="يجب إرسال email أو phone")
+
+    # البحث بالإيميل أو الجوال (في bound_email / bound_phone / account_id)
+    row = db.execute(text("""
+        SELECT
+            code, account_id, account_type, plan_label,
+            subscription_expires_at, expires_at, remaining_minutes,
+            bound_user_id, current_user_id, bound_email, bound_phone,
+            device_model, user_fullname, account_status, restore_count,
+            is_active, is_subscribed, is_lifetime, duration_minutes
+        FROM subscription_codes
+        WHERE
+            (bound_email = :email AND :email IS NOT NULL)
+            OR (account_id = :email AND :email IS NOT NULL)
+            OR (bound_phone = :phone AND :phone IS NOT NULL)
+            OR (account_id = :phone AND :phone IS NOT NULL)
+        ORDER BY updated_at DESC
+        LIMIT 1
+    """), {"email": email, "phone": phone}).fetchone()
+
+    if not row:
+        return RecoverIdentityResponse(
+            found=False,
+            message="لم يتم العثور على حساب مرتبط بهذا الإيميل/الجوال",
+        )
+
+    m = dict(row._mapping)
+    old_user_id = m.get("bound_user_id") or m.get("current_user_id")
+
+    if not old_user_id:
+        return RecoverIdentityResponse(
+            found=False,
+            message="الحساب موجود لكن لا يوجد معرف قديم مرتبط به",
+        )
+
+    # إن كان current_user_id مطابقًا للمعرف الجديد → لا حاجة للاستعادة
+    if m.get("current_user_id") == req.current_user_id:
+        return RecoverIdentityResponse(
+            found=True,
+            message="هذا الجهاز مرتبط بالحساب بالفعل — لا حاجة للاستعادة",
+            old_user_id=old_user_id,
+            account_id=m.get("account_id"),
+            account_type=m.get("account_type"),
+            plan_label=m.get("plan_label"),
+            subscription_expires_at=m.get("subscription_expires_at") or m.get("expires_at"),
+            remaining_minutes=m.get("remaining_minutes"),
+            device_model=m.get("device_model"),
+            user_fullname=m.get("user_fullname"),
+            bound_email=m.get("bound_email"),
+            bound_phone=m.get("bound_phone"),
+            restore_count=m.get("restore_count") or 0,
+        )
+
+    # إنشاء confirm_token صالح 5 دقائق
+    raw_token = secrets.token_urlsafe(24)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    expires_at = now_ms + 5 * 60 * 1000
+
+    # تخزين التوكن في admin_audit_log كجدول مؤقت
+    try:
+        db.execute(text("""
+            INSERT INTO admin_audit_log (
+                admin_id, action, target_code, target_account_id,
+                field_name, new_value, reason, ip_address, metadata_json, created_at
+            ) VALUES (
+                'system:recover', 'recover_identity_token', :code, :account_id,
+                'confirm_token', :token_hash, 'Token for identity recovery',
+                :ip, :meta, NOW()
+            )
+        """), {
+            "code": m.get("code"),
+            "account_id": m.get("account_id"),
+            "token_hash": token_hash,
+            "ip": req.public_ip,
+            "meta": json.dumps({
+                "expires_at": expires_at,
+                "current_user_id": req.current_user_id,
+                "old_user_id": old_user_id,
+            }),
+        })
+        db.commit()
+    except Exception as e:
+        # إن لم يوجد جدول admin_audit_log، نستخدم طريقة بديلة
+        print(f"⚠️ فشل تخزين token: {e}")
+
+    return RecoverIdentityResponse(
+        found=True,
+        message="تم العثور على حسابك. هل توافق على استعادة الهوية القديمة ومزامنة البيانات؟",
+        old_user_id=old_user_id,
+        account_id=m.get("account_id"),
+        account_type=m.get("account_type"),
+        plan_label=m.get("plan_label"),
+        subscription_expires_at=m.get("subscription_expires_at") or m.get("expires_at"),
+        remaining_minutes=m.get("remaining_minutes"),
+        device_model=m.get("device_model"),
+        user_fullname=m.get("user_fullname"),
+        bound_email=m.get("bound_email"),
+        bound_phone=m.get("bound_phone"),
+        restore_count=m.get("restore_count") or 0,
+        confirm_token=raw_token,
+        confirm_expires_at=expires_at,
+    )
+
+
+@router.post(
+    "/subscription/recover-identity/confirm",
+    response_model=ConfirmRecoverIdentityResponse,
+    dependencies=[Depends(verify_mobile_key)],
+)
+def confirm_recover_identity(
+    req: ConfirmRecoverIdentityRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    الخطوة 2: تأكيد الاستعادة بعد موافقة المستخدم.
+    - يتحقق من confirm_token (hash + expiry).
+    - يحدّث current_user_id إلى المعرف الجديد.
+    - يحتفظ بـ bound_user_id القديم.
+    - يعيد البيانات الكاملة للمزامنة.
+    """
+    now_ms = _now_ms()
+
+    # البحث عن التوكن
+    token_hash = hashlib.sha256(req.confirm_token.strip().encode("utf-8")).hexdigest()
+    token_row = db.execute(text("""
+        SELECT id, target_code, target_account_id, metadata_json
+        FROM admin_audit_log
+        WHERE action = 'recover_identity_token'
+          AND new_value = :token_hash
+        ORDER BY id DESC
+        LIMIT 1
+    """), {"token_hash": token_hash}).fetchone()
+
+    if not token_row:
+        raise HTTPException(status_code=400, detail="رمز التحقق غير صالح")
+
+    token_meta = {}
+    try:
+        token_meta = json.loads(token_row.metadata_json or "{}")
+    except Exception:
+        pass
+
+    expires_at = token_meta.get("expires_at", 0)
+    if now_ms > expires_at:
+        raise HTTPException(status_code=400, detail="انتهت صلاحية الرمز — أعد المحاولة")
+
+    old_user_id = token_meta.get("old_user_id")
+    code = token_row.target_code
+
+    if not code:
+        raise HTTPException(status_code=400, detail="لم يتم العثور على الحساب")
+
+    # جلب الصف
+    sub_row = db.execute(text("""
+        SELECT code, account_id, account_status, bound_user_id, current_user_id,
+               subscription_expires_at, expires_at, remaining_minutes,
+               plan_label, is_active, is_subscribed, is_lifetime
+        FROM subscription_codes
+        WHERE code = :code
+    """), {"code": code}).fetchone()
+
+    if not sub_row:
+        raise HTTPException(status_code=404, detail="الحساب غير موجود")
+
+    m = dict(sub_row._mapping)
+
+    # تحديث current_user_id إلى المعرف الجديد، مع الاحتفاظ بـ bound_user_id
+    db.execute(text("""
+        UPDATE subscription_codes SET
+            current_user_id = :new_user_id,
+            bound_user_id = COALESCE(NULLIF(bound_user_id, ''), :old_user_id),
+            android_id = COALESCE(:android_id, android_id),
+            install_uuid = COALESCE(:install_uuid, install_uuid),
+            device_model = COALESCE(:device_model, device_model),
+            os_version = COALESCE(:os_version, os_version),
+            public_ip = COALESCE(:public_ip, public_ip),
+            local_ip = COALESCE(:local_ip, local_ip),
+            network_type = COALESCE(:network_type, network_type),
+            account_status = 'active',
+            suspended_at = NULL,
+            restore_count = COALESCE(restore_count, 0) + 1,
+            last_restored_at = :now_ms,
+            identity_version = COALESCE(identity_version, 1) + 1,
+            last_seen_epoch_ms = GREATEST(COALESCE(last_seen_epoch_ms, 0), :now_ms),
+            last_seen = NOW(),
+            updated_at = NOW()
+        WHERE code = :code
+    """), {
+        "new_user_id": req.current_user_id,
+        "old_user_id": old_user_id,
+        "android_id": req.android_id,
+        "install_uuid": req.install_uuid,
+        "device_model": req.device_model,
+        "os_version": req.os_version,
+        "public_ip": req.public_ip,
+        "local_ip": req.local_ip,
+        "network_type": req.network_type,
+        "now_ms": now_ms,
+        "code": code,
+    })
+    db.commit()
+
+    # حذف الصفوف المؤقتة (DEV-*) التي أُنشئت بعد الفورمات
+    if req.current_user_id:
+        try:
+            db.execute(text("""
+                DELETE FROM subscription_codes
+                WHERE code LIKE 'DEV-%'
+                  AND current_user_id = :new_user_id
+                  AND code <> :real_code
+            """), {
+                "new_user_id": req.current_user_id,
+                "real_code": code,
+            })
+            db.commit()
+        except Exception:
+            pass
+
+    crud.log_event(
+        db=db, event_type="IDENTITY_RECOVERED", result="success",
+        message=f"استعادة الهوية: {old_user_id} → {req.current_user_id}",
+        account_id=m.get("account_id"),
+        code=code,
+        used_by_user_id=req.current_user_id,
+        used_ip=req.public_ip,
+        device_model=req.device_model,
+        network_type=req.network_type,
+        metadata={
+            "old_user_id": old_user_id,
+            "new_user_id": req.current_user_id,
+        },
+    )
+
+    # حذف التوكن (لمنع إعادة الاستخدام)
+    try:
+        db.execute(
+            text("DELETE FROM admin_audit_log WHERE id = :id"),
+            {"id": token_row.id},
+        )
+        db.commit()
+    except Exception:
+        pass
+
+    return ConfirmRecoverIdentityResponse(
+        success=True,
+        message="تم استعادة هويتك بنجاح. جارٍ مزامنة البيانات...",
+        old_user_id=old_user_id,
+        current_user_id=req.current_user_id,
+        account_id=m.get("account_id"),
+        account_status="active",
+        subscription_expires_at=m.get("subscription_expires_at") or m.get("expires_at"),
+        remaining_minutes=m.get("remaining_minutes"),
+        plan_label=m.get("plan_label"),
+        synced=True,
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════
