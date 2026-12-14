@@ -8,7 +8,6 @@
     <style>
         /* ═══════════════════════════════════════════════════════
            أنماط إضافية للوحة الجديدة (ربط الإيميل/الرقم + الاستعادة + التدقيق)
-           يمكن نقلها إلى style.css
            ═══════════════════════════════════════════════════════ */
         .binding-badge { font-size: 0.78em; padding: 2px 6px; border-radius: 8px; display: inline-block; margin: 1px; }
         .binding-badge.email { background: #e3f2fd; color: #1565c0; }
@@ -213,7 +212,7 @@
     <div class="sidebar-overlay" id="sidebar-overlay" onclick="toggleMobileMenu()"></div>
 
     <!-- ═══════════════════════════════════════════════════════════
-         نافذة الإضافة/التعديل (كما هي + حقول إيميل/رقم اختيارية)
+         نافذة الإضافة/التعديل
          ═══════════════════════════════════════════════════════════ -->
     <div class="modal-overlay hidden" id="modal-overlay" onclick="closeModal(event)">
         <div class="modal-content" onclick="event.stopPropagation()">
@@ -298,7 +297,7 @@
                         <input type="text" id="account_id" placeholder="مثال: user@mail.com أو 9677XXXXXXXX" maxlength="190">
                     </div>
 
-                    <!-- جديد: ربط الإيميل/الرقم بشكل صريح -->
+                    <!-- ربط الإيميل/الرقم -->
                     <div class="form-group">
                         <label>📧 البريد الإلكتروني (اختياري)</label>
                         <input type="email" id="bound_email_input" placeholder="user@example.com" maxlength="190">
@@ -356,7 +355,7 @@
     </div>
 
     <!-- ═══════════════════════════════════════════════════════════
-         نافذة التفاصيل الكاملة (موسّعة بأقسام جديدة)
+         نافذة التفاصيل الكاملة
          ═══════════════════════════════════════════════════════════ -->
     <div class="modal-overlay hidden" id="details-overlay" onclick="closeDetails(event)">
         <div class="modal-content details-modal" onclick="event.stopPropagation()">
@@ -372,7 +371,7 @@
     </div>
 
     <!-- ═══════════════════════════════════════════════════════════
-         نافذة ربط الإيميل/الرقم (جديدة)
+         نافذة ربط الإيميل/الرقم
          ═══════════════════════════════════════════════════════════ -->
     <div class="overlay-modal hidden" id="binding-overlay" onclick="if(event.target===this)closeBinding()">
         <div class="overlay-card" onclick="event.stopPropagation()">
@@ -390,6 +389,17 @@
 
             <div id="binding-status" style="margin-top:10px; font-size:0.9em; color:#666;"></div>
 
+            <div id="binding-existing-actions" class="hidden" style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+                <button id="btn-unbind-email" onclick="submitUnbind('email')"
+                        style="background:#d32f2f; color:#fff; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; display:none;">
+                    🗑️ فك البريد
+                </button>
+                <button id="btn-unbind-phone" onclick="submitUnbind('phone')"
+                        style="background:#d32f2f; color:#fff; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; display:none;">
+                    🗑️ فك الهاتف
+                </button>
+            </div>
+
             <div id="otp-block" class="otp-block hidden">
                 <p><strong>🔐 تحقق OTP</strong></p>
                 <p style="font-size:0.85em;">تم إصدار OTP إلى: <span id="otp-target"></span></p>
@@ -404,7 +414,7 @@
     </div>
 
     <!-- ═══════════════════════════════════════════════════════════
-         نافذة رموز الاستعادة (جديدة)
+         نافذة رموز الاستعادة
          ═══════════════════════════════════════════════════════════ -->
     <div class="overlay-modal hidden" id="recovery-overlay" onclick="if(event.target===this)closeRecovery()">
         <div class="overlay-card" onclick="event.stopPropagation()">
@@ -432,7 +442,7 @@
     </div>
 
     <!-- ═══════════════════════════════════════════════════════════
-         نافذة سجل التدقيق (جديدة)
+         نافذة سجل التدقيق
          ═══════════════════════════════════════════════════════════ -->
     <div class="overlay-modal hidden" id="audit-overlay" onclick="if(event.target===this)closeAudit()">
         <div class="overlay-card" onclick="event.stopPropagation()" style="max-width: 960px;">
@@ -454,7 +464,6 @@
         const USERS_API = "/api/users";
         const EXPORT_API = "/api/export";
 
-        // هوية الأدمن (مؤقت — استبدلها بمصادقة JWT لاحقًا)
         const ADMIN_HEADERS = {
             "X-Admin-Id": "admin_dashboard",
         };
@@ -481,9 +490,8 @@
         let autoRefreshTimer = null;
         let isRefreshing = false;
         let lastDataHash = "";
-        let expandedRows = new Set();
 
-        // حالة نوافذ جديدة
+        // حالة نوافذ
         let currentBindingCode = null;
         let currentRecoveryCode = null;
         let currentAuditCode = null;
@@ -602,7 +610,7 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  النوافذ الأساسية (كما هي)
+        //  النوافذ الأساسية
         // ═══════════════════════════════════════════════════════════
         function openModal() {
             document.getElementById("modal-overlay").classList.remove("hidden");
@@ -641,7 +649,7 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  عرض التفاصيل (موسّع)
+        //  عرض التفاصيل
         // ═══════════════════════════════════════════════════════════
         function renderDetailsHTML(s) {
             const row = (label, value, mono = false) =>
@@ -962,7 +970,6 @@
                     ? `<span class="badge-restored" title="عدد الاستعادات">🔁 ${s.restore_count}</span>`
                     : '';
 
-                // شارة الربط
                 let bindLabel = '<span style="color:#ccc">—</span>';
                 if (s.bound_email || s.bound_phone) {
                     const parts = [];
@@ -1123,17 +1130,61 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  ربط الإيميل/الرقم (جديد)
+        //  ربط الإيميل/الرقم — الإصدار المُصحّح
         // ═══════════════════════════════════════════════════════════
-        function openBinding(code) {
+        async function openBinding(code) {
             currentBindingCode = code;
             currentOtpId = null;
             document.getElementById("binding-code-label").textContent = code;
             document.getElementById("binding-email").value = "";
             document.getElementById("binding-phone").value = "";
-            document.getElementById("binding-status").textContent = "";
+            document.getElementById("binding-status").textContent = "جارٍ التحميل...";
+            document.getElementById("binding-status").style.color = "#666";
             document.getElementById("otp-block").classList.add("hidden");
+            document.getElementById("otp-input").value = "";
+            document.getElementById("binding-existing-actions").classList.add("hidden");
+            document.getElementById("btn-unbind-email").style.display = "none";
+            document.getElementById("btn-unbind-phone").style.display = "none";
             document.getElementById("binding-overlay").classList.remove("hidden");
+
+            try {
+                const res = await fetch(`${API}/${encodeURIComponent(code)}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const sub = await res.json();
+
+                document.getElementById("binding-email").value = sub.bound_email || "";
+                document.getElementById("binding-phone").value = sub.bound_phone || "";
+
+                const parts = [];
+                if (sub.bound_email) {
+                    const v = sub.bound_email_verified_at ? "✅ موثّق" : "⏳ غير موثّق";
+                    parts.push(`📧 ${sub.bound_email} (${v})`);
+                }
+                if (sub.bound_phone) {
+                    const v = sub.bound_phone_verified_at ? "✅ موثّق" : "⏳ غير موثّق";
+                    parts.push(`📱 ${sub.bound_phone} (${v})`);
+                }
+                if (sub.binding_method) {
+                    parts.push(`الطريقة: ${sub.binding_method}`);
+                }
+
+                if (parts.length) {
+                    document.getElementById("binding-status").textContent =
+                        "الحالة الحالية: " + parts.join(" • ");
+                    document.getElementById("binding-status").style.color = "#2e7d32";
+                    document.getElementById("binding-existing-actions").classList.remove("hidden");
+                    document.getElementById("btn-unbind-email").style.display = sub.bound_email ? "inline-block" : "none";
+                    document.getElementById("btn-unbind-phone").style.display = sub.bound_phone ? "inline-block" : "none";
+                } else {
+                    document.getElementById("binding-status").textContent =
+                        "لا يوجد إيميل/رقم مربوط حاليًا — أدخل قيمة جديدة ثم اضغط الزر";
+                    document.getElementById("binding-status").style.color = "#666";
+                }
+            } catch (err) {
+                document.getElementById("binding-status").textContent =
+                    `❌ فشل تحميل البيانات: ${err.message}`;
+                document.getElementById("binding-status").style.color = "#d32f2f";
+            }
         }
         function closeBinding() {
             document.getElementById("binding-overlay").classList.add("hidden");
@@ -1157,9 +1208,12 @@
                 document.getElementById("otp-target").textContent = result.target;
                 document.getElementById("otp-block").classList.remove("hidden");
                 document.getElementById("binding-status").textContent = "📨 تم إصدار OTP — أدخله أدناه";
+                document.getElementById("binding-status").style.color = "#e65100";
             } else {
                 document.getElementById("binding-status").textContent = `✅ تم ربط البريد: ${result.bound_email}`;
+                document.getElementById("binding-status").style.color = "#2e7d32";
                 loadSubs(true);
+                openBinding(currentBindingCode);
             }
         }
 
@@ -1181,9 +1235,12 @@
                 document.getElementById("otp-target").textContent = result.target;
                 document.getElementById("otp-block").classList.remove("hidden");
                 document.getElementById("binding-status").textContent = "📨 تم إصدار OTP — أدخله أدناه";
+                document.getElementById("binding-status").style.color = "#e65100";
             } else {
                 document.getElementById("binding-status").textContent = `✅ تم ربط الهاتف: ${result.bound_phone}`;
+                document.getElementById("binding-status").style.color = "#2e7d32";
                 loadSubs(true);
+                openBinding(currentBindingCode);
             }
         }
 
@@ -1202,15 +1259,31 @@
             if (!result) return;
             if (result.verified) {
                 document.getElementById("binding-status").textContent = "✅ تم التحقق والربط";
+                document.getElementById("binding-status").style.color = "#2e7d32";
                 document.getElementById("otp-block").classList.add("hidden");
                 loadSubs(true);
+                openBinding(currentBindingCode);
             } else {
                 document.getElementById("binding-status").textContent = `❌ ${result.message}`;
+                document.getElementById("binding-status").style.color = "#d32f2f";
             }
         }
 
+        async function submitUnbind(field) {
+            const fieldName = field === "email" ? "البريد" : "الهاتف";
+            if (!confirm(`فك ربط ${fieldName} من الكود "${currentBindingCode}"؟`)) return;
+            const result = await safeFetch(
+                `${ADMIN_API}/profiles/${encodeURIComponent(currentBindingCode)}/unbind?field=${field}`,
+                { method: "POST" }
+            );
+            if (!result) return;
+            showCopyToast(`✅ تم فك ربط ${fieldName}`);
+            await openBinding(currentBindingCode);
+            loadSubs(true);
+        }
+
         // ═══════════════════════════════════════════════════════════
-        //  رموز الاستعادة (جديد)
+        //  رموز الاستعادة
         // ═══════════════════════════════════════════════════════════
         function openRecovery(code) {
             currentRecoveryCode = code;
@@ -1282,7 +1355,7 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  سجل التدقيق (جديد)
+        //  سجل التدقيق
         // ═══════════════════════════════════════════════════════════
         function openAudit(code) {
             currentAuditCode = code;
@@ -1323,7 +1396,7 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  حفظ النموذج (محدّث لدعم PATCH الربط)
+        //  حفظ النموذج
         // ═══════════════════════════════════════════════════════════
         document.getElementById("sub-form").addEventListener("submit", async (e) => {
             e.preventDefault();
