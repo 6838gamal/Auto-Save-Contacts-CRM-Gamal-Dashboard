@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="/static/style.css">
     <style>
         /* ═══════════════════════════════════════════════════════
-           أنماط إضافية للوحة الجديدة (ربط الإيميل/الرقم + الاستعادة + التدقيق)
+           أنماط إضافية للوحة الجديدة
            ═══════════════════════════════════════════════════════ */
         .binding-badge { font-size: 0.78em; padding: 2px 6px; border-radius: 8px; display: inline-block; margin: 1px; }
         .binding-badge.email { background: #e3f2fd; color: #1565c0; }
@@ -48,11 +48,16 @@
 
         .otp-block { background: #f5f5f5; padding: 12px; border-radius: 8px; margin-top: 12px; }
         .otp-block input { font-family: monospace; letter-spacing: 4px; text-align: center; font-size: 1.2em; padding: 8px; border-radius: 6px; border: 1px solid #ccc; width: 160px; }
+
+        .time-progress { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+        .time-progress-bar { flex: 1; height: 10px; background: #eee; border-radius: 5px; overflow: hidden; }
+        .time-progress-fill { height: 100%; background: linear-gradient(90deg, #22c55e, #84cc16); transition: width 0.3s; }
+        .time-progress-fill.warn { background: linear-gradient(90deg, #f59e0b, #f97316); }
+        .time-progress-fill.danger { background: linear-gradient(90deg, #ef4444, #dc2626); }
     </style>
 </head>
 <body>
 
-    <!-- الشريط الجانبي -->
     <aside class="sidebar" id="sidebar">
         <div class="sidebar-brand">
             <div class="brand-icon">🛡️</div>
@@ -90,7 +95,6 @@
             </div>
         </header>
 
-        <!-- البطاقات الإحصائية -->
         <section class="stats-grid">
             <div class="stat-card purple">
                 <div class="stat-icon">🔑</div>
@@ -154,7 +158,6 @@
             <span class="plus-icon">+</span> إضافة كود جديد
         </button>
 
-        <!-- شريط الأدوات -->
         <section class="filter-section">
             <div class="filter-header">
                 <h3>خيارات البحث والفلترة</h3>
@@ -184,7 +187,6 @@
             </div>
         </section>
 
-        <!-- الجدول -->
         <div class="table-responsive">
             <table class="data-table">
                 <thead>
@@ -211,9 +213,7 @@
 
     <div class="sidebar-overlay" id="sidebar-overlay" onclick="toggleMobileMenu()"></div>
 
-    <!-- ═══════════════════════════════════════════════════════════
-         نافذة الإضافة/التعديل
-         ═══════════════════════════════════════════════════════════ -->
+    <!-- نافذة الإضافة/التعديل -->
     <div class="modal-overlay hidden" id="modal-overlay" onclick="closeModal(event)">
         <div class="modal-content" onclick="event.stopPropagation()">
             <div class="modal-header">
@@ -297,7 +297,6 @@
                         <input type="text" id="account_id" placeholder="مثال: user@mail.com أو 9677XXXXXXXX" maxlength="190">
                     </div>
 
-                    <!-- ربط الإيميل/الرقم -->
                     <div class="form-group">
                         <label>📧 البريد الإلكتروني (اختياري)</label>
                         <input type="email" id="bound_email_input" placeholder="user@example.com" maxlength="190">
@@ -354,9 +353,7 @@
         </div>
     </div>
 
-    <!-- ═══════════════════════════════════════════════════════════
-         نافذة التفاصيل الكاملة
-         ═══════════════════════════════════════════════════════════ -->
+    <!-- نافذة التفاصيل الكاملة -->
     <div class="modal-overlay hidden" id="details-overlay" onclick="closeDetails(event)">
         <div class="modal-content details-modal" onclick="event.stopPropagation()">
             <div class="modal-header">
@@ -370,9 +367,7 @@
         </div>
     </div>
 
-    <!-- ═══════════════════════════════════════════════════════════
-         نافذة ربط الإيميل/الرقم
-         ═══════════════════════════════════════════════════════════ -->
+    <!-- نافذة ربط الإيميل/الرقم -->
     <div class="overlay-modal hidden" id="binding-overlay" onclick="if(event.target===this)closeBinding()">
         <div class="overlay-card" onclick="event.stopPropagation()">
             <h3>🔗 ربط الإيميل / الرقم</h3>
@@ -413,9 +408,7 @@
         </div>
     </div>
 
-    <!-- ═══════════════════════════════════════════════════════════
-         نافذة رموز الاستعادة
-         ═══════════════════════════════════════════════════════════ -->
+    <!-- نافذة رموز الاستعادة -->
     <div class="overlay-modal hidden" id="recovery-overlay" onclick="if(event.target===this)closeRecovery()">
         <div class="overlay-card" onclick="event.stopPropagation()">
             <h3>🎫 رموز الاستعادة</h3>
@@ -441,9 +434,7 @@
         </div>
     </div>
 
-    <!-- ═══════════════════════════════════════════════════════════
-         نافذة سجل التدقيق
-         ═══════════════════════════════════════════════════════════ -->
+    <!-- نافذة سجل التدقيق -->
     <div class="overlay-modal hidden" id="audit-overlay" onclick="if(event.target===this)closeAudit()">
         <div class="overlay-card" onclick="event.stopPropagation()" style="max-width: 960px;">
             <h3>📜 سجل التدقيق الإداري</h3>
@@ -491,7 +482,6 @@
         let isRefreshing = false;
         let lastDataHash = "";
 
-        // حالة نوافذ
         let currentBindingCode = null;
         let currentRecoveryCode = null;
         let currentAuditCode = null;
@@ -560,6 +550,74 @@
             if (!iso) return "-";
             const d = new Date(iso);
             return isNaN(d.getTime()) ? "-" : d.toLocaleString("ar-EG");
+        }
+
+        function fmtMinutes(mins) {
+            if (mins == null || isNaN(mins)) return "—";
+            const m = Math.max(0, Math.floor(mins));
+            if (m < 60) return `${m} دقيقة`;
+            const h = Math.floor(m / 60);
+            const rem = m % 60;
+            if (h < 24) return rem > 0 ? `${h} ساعة و${rem} دقيقة` : `${h} ساعة`;
+            const d = Math.floor(h / 24);
+            const remH = h % 24;
+            return remH > 0 ? `${d} يوم و${remH} ساعة` : `${d} يوم`;
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  حساب الحقول الزمنية
+        // ═══════════════════════════════════════════════════════════
+        function computeElapsedMinutes(s) {
+            if (s.elapsed_minutes != null) return s.elapsed_minutes;
+            const start = Number(s.subscription_started_at || s.activated_at || 0);
+            if (!start) return null;
+            return Math.max(0, Math.floor((Date.now() - start) / 60000));
+        }
+
+        function computeRemainingMinutes(s) {
+            if (s.remaining_minutes != null) return s.remaining_minutes;
+            if (s.is_lifetime) return null;
+            const expires = Number(s.subscription_expires_at || s.expires_at || 0);
+            if (!expires) return null;
+            return Math.max(0, Math.floor((expires - Date.now()) / 60000));
+        }
+
+        function computeUsagePercent(s) {
+            if (s.usage_percent != null) return s.usage_percent;
+            const start = Number(s.subscription_started_at || s.activated_at || 0);
+            const expires = Number(s.subscription_expires_at || s.expires_at || 0);
+            if (!start || !expires || expires <= start) return null;
+            const total = expires - start;
+            const elapsed = Math.max(0, Date.now() - start);
+            return Math.min(100, Math.floor((elapsed / total) * 100));
+        }
+
+        function computeTimeStatus(s) {
+            if (s.is_lifetime) return '∞ مدى الحياة';
+            const expires = Number(s.subscription_expires_at || s.expires_at || 0);
+            if (!expires) return 'غير محدد';
+            const now = Date.now();
+            if (now >= expires) return '⏰ منتهي';
+            const remaining = expires - now;
+            const days = Math.floor(remaining / 86400000);
+            if (days >= 30) return `✅ نشط (${days} يوم متبقي)`;
+            if (days >= 1) return `⚠️ قريب الانتهاء (${days} يوم)`;
+            const hours = Math.floor(remaining / 3600000);
+            return `🔴 ينتهي قريبًا (${hours} ساعة)`;
+        }
+
+        function timeProgressBar(s) {
+            const pct = computeUsagePercent(s);
+            if (pct == null) return '';
+            let cls = '';
+            if (pct >= 90) cls = 'danger';
+            else if (pct >= 70) cls = 'warn';
+            return `<div class="time-progress">
+                <div class="time-progress-bar">
+                    <div class="time-progress-fill ${cls}" style="width:${pct}%"></div>
+                </div>
+                <span style="font-size:0.85em; color:#666;">${pct}%</span>
+            </div>`;
         }
 
         // ═══════════════════════════════════════════════════════════
@@ -649,7 +707,7 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  عرض التفاصيل
+        //  عرض التفاصيل (مع قسم الاستعادة + الزمن التفصيلي)
         // ═══════════════════════════════════════════════════════════
         function renderDetailsHTML(s) {
             const row = (label, value, mono = false) =>
@@ -668,6 +726,11 @@
             const phoneVerified = s.bound_phone
                 ? (s.bound_phone_verified_at ? '✅ موثّق' : '⏳ غير موثّق')
                 : '—';
+
+            const elapsed = computeElapsedMinutes(s);
+            const remaining = computeRemainingMinutes(s);
+            const usagePct = computeUsagePercent(s);
+            const timeStatus = computeTimeStatus(s);
 
             const groups = [
                 ['🆔 الهوية', [
@@ -688,21 +751,27 @@
                     ['آخر تحديث للربط', fmtEpoch(s.binding_updated_at)],
                     ['بواسطة', s.binding_updated_by || '—'],
                 ]],
-                ['📊 الحالة والاستعادة', [
-                    ['حالة الكود', s.is_active ? '✅ مفعّل' : '⛔ موقوف'],
-                    ['حالة الحساب', s.account_status || '—'],
+                ['🔑 الاستعادة', [
+                    ['recovery_secret_hash', s.recovery_secret_hash ? s.recovery_secret_hash.slice(0, 16) + '…' : '—'],
                     ['عدد الاستعادات', s.restore_count ?? 0],
                     ['آخر استعادة', fmtEpoch(s.last_restored_at)],
                     ['وقت الإيقاف', fmtEpoch(s.suspended_at)],
                     ['وقت طلب الاستعادة', fmtEpoch(s.restore_requested_at)],
+                    ['رموز الاستعادة', `<button onclick="openRecovery('${s.code}')" style="padding:4px 10px; background:#ff9800; color:#fff; border:none; border-radius:6px; cursor:pointer;">🎫 عرض الرموز</button>`],
                 ]],
-                ['⏱️ الزمن', [
+                ['⏱️ الزمن التفصيلي', [
                     ['بدء الاشتراك', fmtEpoch(s.subscription_started_at)],
                     ['انتهاء الاشتراك', fmtEpoch(s.subscription_expires_at)],
-                    ['المتبقي (دقيقة)', s.remaining_minutes ?? '—'],
-                    ['تاريخ التفعيل', fmtEpoch(s.activated_at)],
-                    ['تاريخ الانتهاء (قديم)', fmtEpoch(s.expires_at)],
-                    ['مدة الاشتراك (دقيقة)', s.duration_minutes ?? '—'],
+                    ['المدة الكلية', fmtMinutes(s.duration_minutes)],
+                    ['✅ الوقت المستهلك', elapsed != null ? fmtMinutes(elapsed) : '—'],
+                    ['⏳ الوقت المتبقي', s.is_lifetime ? '∞ مدى الحياة' : (remaining != null ? fmtMinutes(remaining) : '—')],
+                    ['📊 نسبة الاستهلاك', usagePct != null ? `${usagePct}%` : '—'],
+                    ['الحالة الزمنية', timeStatus],
+                    ['شريط التقدم', timeProgressBar(s)],
+                ]],
+                ['📊 الحالة', [
+                    ['حالة الكود', s.is_active ? '✅ مفعّل' : '⛔ موقوف'],
+                    ['حالة الحساب', s.account_status || '—'],
                     ['مدى الحياة؟', s.is_lifetime ? '✅ نعم' : '—'],
                     ['تجريبي؟', s.is_trial ? '✅ نعم' : '—'],
                     ['نسخة الهوية', s.identity_version ?? '—'],
@@ -749,7 +818,7 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  المستخدمون (picker)
+        //  المستخدمون
         // ═══════════════════════════════════════════════════════════
         function userId(u) { return u.current_user_id ?? u.bound_user_id ?? u.code ?? ""; }
         function userName(u) { return u.user_fullname ?? u.bound_user_id ?? u.code ?? ""; }
@@ -984,6 +1053,12 @@
                     bindLabel = parts.join(' ');
                 }
 
+                const remaining = computeRemainingMinutes(s);
+                let remainingLabel = '';
+                if (!s.is_lifetime && remaining != null) {
+                    remainingLabel = `<br><span style="font-size:0.75em; color:#666;">متبقي: ${fmtMinutes(remaining)}</span>`;
+                }
+
                 return `<tr>
                     <td><input type="checkbox" class="row-select" value="${s.code}"></td>
                     <td style="font-family:monospace; font-weight:800; color:var(--primary);">${s.code}
@@ -993,7 +1068,7 @@
                     <td>${bindLabel}</td>
                     <td>${s.user_fullname || '<span style="color:#ccc">—</span>'}</td>
                     <td>${getDeviceIcon(s.os_version)} ${s.os_version || '-'}</td>
-                    <td style="direction:ltr; text-align:right;">${s.is_lifetime ? '∞' : fmtEpoch(s.expires_at)}</td>
+                    <td style="direction:ltr; text-align:right;">${s.is_lifetime ? '∞' : fmtEpoch(s.expires_at)}${remainingLabel}</td>
                     <td><span class="status-badge ${st.cls}">${st.text}</span> ${restoreBadge}</td>
                     <td>
                         <div class="action-btns">
@@ -1130,7 +1205,7 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  ربط الإيميل/الرقم — الإصدار المُصحّح
+        //  ربط الإيميل/الرقم
         // ═══════════════════════════════════════════════════════════
         async function openBinding(code) {
             currentBindingCode = code;
@@ -1435,7 +1510,6 @@
             });
             if (!result) return;
 
-            // بعد الحفظ: ربط الإيميل/الرقم إن أُدخلا
             if (boundEmail || boundPhone) {
                 if (boundEmail) {
                     await safeFetch(
