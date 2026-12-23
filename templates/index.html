@@ -6,9 +6,7 @@
     <title>لوحة إدارة أكواد الاشتراك</title>
     <link rel="stylesheet" href="/static/style.css">
     <style>
-        /* ═══════════════════════════════════════════════════════
-           أنماط إضافية للوحة الجديدة
-           ═══════════════════════════════════════════════════════ */
+        /* أنماط محلية بسيطة فقط — كل الأنماط الجديدة في /static/style.css */
         .binding-badge { font-size: 0.78em; padding: 2px 6px; border-radius: 8px; display: inline-block; margin: 1px; }
         .binding-badge.email { background: #e3f2fd; color: #1565c0; }
         .binding-badge.phone { background: #e8f5e9; color: #2e7d32; }
@@ -152,7 +150,17 @@
                     <span class="stat-label">رموز استعادة نشطة</span>
                 </div>
             </div>
+            <div class="stat-card indigo">
+                <div class="stat-icon">⏳</div>
+                <div class="stat-data">
+                    <span class="stat-value" id="stat-avg-elapsed">0%</span>
+                    <span class="stat-label">متوسط الفترة المنقضية</span>
+                </div>
+            </div>
         </section>
+
+        <!-- بطاقات الباقات -->
+        <section class="plan-stats-grid" id="plan-stats-grid"></section>
 
         <button class="btn-add-main" onclick="openModal()">
             <span class="plus-icon">+</span> إضافة كود جديد
@@ -175,6 +183,15 @@
                 <button class="pill" data-filter="unused" onclick="setFilter('unused', this)">➖ غير مستخدمة</button>
                 <button class="pill" data-filter="bound" onclick="setFilter('bound', this)">🔗 مربوطة بحساب</button>
             </div>
+
+            <!-- فلاتر الباقات -->
+            <div class="plan-filters">
+                <div class="plan-filters-title">
+                    <span>📦 تصفية حسب الباقة</span>
+                </div>
+                <div class="plan-pills" id="plan-pills"></div>
+            </div>
+
             <div class="action-row">
                 <div class="export-group">
                     <button class="btn-export" onclick="exportAll('csv')">CSV ⬇️</button>
@@ -184,6 +201,18 @@
                 <div class="refresh-info" onclick="loadSubs(false)" style="cursor:pointer;">
                     <span>تحديث الآن</span> <span id="refresh-indicator">🔄</span>
                 </div>
+            </div>
+
+            <!-- أزرار قاعدة البيانات JSON -->
+            <div class="db-json-row">
+                <button class="btn-db-export" onclick="exportDatabaseJSON()" title="تصدير قاعدة البيانات كاملة بصيغة JSON">
+                    🗄️ تصدير قاعدة البيانات (JSON) ⬇️
+                </button>
+                <button class="btn-db-import" onclick="triggerImportJSON()" title="استيراد قاعدة البيانات من ملف JSON">
+                    📥 استيراد قاعدة البيانات (JSON) ⬆️
+                </button>
+                <input type="file" id="db-json-file" accept=".json,application/json" style="display:none;" onchange="handleImportJSON(event)">
+                <span id="db-json-status" class="db-json-status"></span>
             </div>
         </section>
 
@@ -197,6 +226,7 @@
                         <th>الربط</th>
                         <th>اسم المستخدم</th>
                         <th>نوع الجهاز</th>
+                        <th>الفترة المنقضية</th>
                         <th>تاريخ الانتهاء</th>
                         <th>الحالة</th>
                         <th>إجراءات</th>
@@ -235,6 +265,12 @@
                             <button type="button" onclick="copyCode(document.getElementById('code').value, this)" title="نسخ">📋</button>
                         </div>
                         <small id="code-warn" style="color:red;"></small>
+                        <div id="code-change-notice" class="code-change-notice hidden" data-original-plan=""></div>
+                        <button type="button" id="btn-regenerate-code" class="hidden"
+                                onclick="regenerateCodeForNewPlan()"
+                                style="margin-top:6px; padding:8px 14px; border-radius:8px; border:none; background:#ff9800; color:#fff; cursor:pointer; font-weight:bold;">
+                            🔁 توليد كود جديد لفترة الاشتراك المختارة
+                        </button>
                     </div>
 
                     <div class="form-group">
@@ -475,10 +511,12 @@
         let allUsers = [];
         let selectedUser = null;
         let currentFilter = 'all';
+        let currentPlanFilter = 'all';
         let currentSearch = "";
         let userSearchTimer = null;
         let copyToastTimer = null;
         let autoRefreshTimer = null;
+        let elapsedTickTimer = null;
         let isRefreshing = false;
         let lastDataHash = "";
 
@@ -495,6 +533,9 @@
             loadSubs(false);
             loadStats();
             startAutoRefresh();
+            startElapsedTicker();
+            renderPlanFilters();
+            renderPlanStats();
             document.addEventListener("keydown", (e) => {
                 if (e.key === "Escape") { closeModal(); closeDetails(); closeBinding(); closeRecovery(); closeAudit(); }
             });
@@ -621,6 +662,74 @@
         }
 
         // ═══════════════════════════════════════════════════════════
+        //  خلية الفترة المنقضية للجدول
+        // ═══════════════════════════════════════════════════════════
+        function buildElapsedCell(s) {
+            if (s.is_lifetime) {
+                return `<td class="elapsed-cell">
+                    <div class="elapsed-time">∞ مدى الحياة</div>
+                    <div class="elapsed-bar"><div class="elapsed-bar-fill lifetime" style="width:100%"></div></div>
+                </td>`;
+            }
+
+            const now = Date.now();
+            const start = Number(s.subscription_started_at || s.activated_at || s.created_at || 0);
+            const expires = Number(s.subscription_expires_at || s.expires_at || 0);
+
+            if (!start || !expires) {
+                return `<td class="elapsed-cell">
+                    <div class="elapsed-time" style="color:#999;">— غير محدد</div>
+                </td>`;
+            }
+
+            const totalMs = expires - start;
+            const elapsedMs = Math.max(0, now - start);
+            const remainingMs = Math.max(0, expires - now);
+            const pct = totalMs > 0 ? Math.min(100, Math.floor((elapsedMs / totalMs) * 100)) : 0;
+
+            const isExpired = now >= expires;
+            const elapsedMins = Math.floor(elapsedMs / 60000);
+            const remainingMins = Math.floor(remainingMs / 60000);
+
+            let barClass = "";
+            let timeClass = "";
+            if (isExpired) {
+                barClass = "danger";
+                timeClass = "expired";
+            } else if (pct >= 90) {
+                barClass = "danger";
+                timeClass = "ending";
+            } else if (pct >= 70) {
+                barClass = "warn";
+                timeClass = "remaining";
+            } else {
+                timeClass = "remaining";
+            }
+
+            let mainText;
+            if (isExpired) {
+                mainText = `⏰ انتهى منذ ${fmtMinutes(Math.floor((now - expires) / 60000))}`;
+            } else {
+                mainText = `⏳ مضى ${fmtMinutes(elapsedMins)}`;
+            }
+
+            const remainingText = isExpired
+                ? `انتهى في ${fmtEpoch(expires)}`
+                : `متبقي: ${fmtMinutes(remainingMins)}`;
+
+            return `<td class="elapsed-cell">
+                <div class="elapsed-time ${timeClass}">${mainText}</div>
+                <div class="elapsed-bar">
+                    <div class="elapsed-bar-fill ${barClass}" style="width:${pct}%"></div>
+                </div>
+                <div class="elapsed-sub">
+                    <span>${pct}%</span>
+                    <span>${remainingText}</span>
+                </div>
+            </td>`;
+        }
+
+        // ═══════════════════════════════════════════════════════════
         //  توليد الأكواد
         // ═══════════════════════════════════════════════════════════
         function generateCode() {
@@ -657,6 +766,18 @@
             end.setMonth(end.getMonth() + plan.months);
             document.getElementById("expires_at").value = end.getTime();
             document.getElementById("expires_display").value = end.toLocaleDateString("ar-EG");
+
+            const originalCode = document.getElementById("sub-code-hidden").value;
+            const notice = document.getElementById("code-change-notice");
+            if (originalCode && notice) {
+                const originalPlan = notice.dataset.originalPlan;
+                if (originalPlan && originalPlan !== planKey) {
+                    notice.classList.remove("hidden");
+                    notice.textContent = `⚠️ تم تغيير فترة الاشتراك من (${PLANS[originalPlan]?.label || originalPlan}) إلى (${plan.label}). يُنصح بتوليد كود اشتراك جديد لهذه الفترة.`;
+                } else {
+                    notice.classList.add("hidden");
+                }
+            }
         }
         function inferPlanKey(s) {
             if (!s.expires_at || !s.created_at) return "12";
@@ -665,6 +786,41 @@
             if (months < 1) months = 1;
             if (months > 12) months = 12;
             return String(months);
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  تبديل الكود عند تغيير فترة الاشتراك
+        // ═══════════════════════════════════════════════════════════
+        function showCodeRegenerateButton() {
+            const originalCode = document.getElementById("sub-code-hidden").value;
+            const btn = document.getElementById("btn-regenerate-code");
+            const notice = document.getElementById("code-change-notice");
+            if (!originalCode) {
+                btn.classList.add("hidden");
+                notice.classList.add("hidden");
+                return;
+            }
+            btn.classList.remove("hidden");
+        }
+
+        function regenerateCodeForNewPlan() {
+            const planKey = document.getElementById("plan_select").value;
+            const plan = PLANS[planKey];
+            const originalCode = document.getElementById("sub-code-hidden").value;
+            if (!originalCode) return;
+
+            if (!confirm(`سيتم استبدال الكود الحالي (${originalCode}) بكود جديد خاص بخطة "${plan.label}".\n\nهل أنت متأكد؟`)) return;
+
+            const newCode = generateUniqueCode();
+            document.getElementById("code").value = newCode;
+            document.getElementById("code-warn").textContent = "🆕 كود جديد — سيُستبدل عند الحفظ";
+            document.getElementById("code-warn").style.color = "#e65100";
+
+            const notice = document.getElementById("code-change-notice");
+            notice.classList.remove("hidden");
+            notice.textContent = `✅ تم توليد كود جديد: ${newCode} لخطة "${plan.label}". سيتم استبدال الكود القديم عند الحفظ.`;
+
+            showCopyToast(`🔁 كود جديد: ${newCode}`);
         }
 
         // ═══════════════════════════════════════════════════════════
@@ -692,6 +848,10 @@
             document.getElementById("bound_phone_input").value = "";
             recalcExpiry();
             document.getElementById("modal-title").textContent = "إضافة كود جديد";
+            document.getElementById("code-change-notice").classList.add("hidden");
+            document.getElementById("code-change-notice").dataset.originalPlan = "";
+            document.getElementById("btn-regenerate-code").classList.add("hidden");
+            document.getElementById("code-warn").textContent = "";
             clearUser();
             setGeneratedCode();
         }
@@ -707,7 +867,7 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  عرض التفاصيل (مع قسم الاستعادة + الزمن التفصيلي)
+        //  عرض التفاصيل
         // ═══════════════════════════════════════════════════════════
         function renderDetailsHTML(s) {
             const row = (label, value, mono = false) =>
@@ -768,6 +928,7 @@
                     ['📊 نسبة الاستهلاك', usagePct != null ? `${usagePct}%` : '—'],
                     ['الحالة الزمنية', timeStatus],
                     ['شريط التقدم', timeProgressBar(s)],
+                    ['الفترة المنقضية', elapsed != null ? `${fmtMinutes(elapsed)} (${usagePct ?? 0}%)` : '—'],
                 ]],
                 ['📊 الحالة', [
                     ['حالة الكود', s.is_active ? '✅ مفعّل' : '⛔ موقوف'],
@@ -964,6 +1125,270 @@
         }
 
         // ═══════════════════════════════════════════════════════════
+        //  تصدير / استيراد قاعدة البيانات JSON
+        // ═══════════════════════════════════════════════════════════
+        async function exportDatabaseJSON() {
+            const status = document.getElementById("db-json-status");
+            status.textContent = "⏳ جارٍ تجهيز قاعدة البيانات...";
+            status.className = "db-json-status";
+            try {
+                let res = await fetch(`${ADMIN_API}/database/export`, { headers: ADMIN_HEADERS });
+                let data;
+                if (res.ok) {
+                    data = await res.json();
+                } else {
+                    const [subsRes, statsRes] = await Promise.all([
+                        fetch(API, { headers: ADMIN_HEADERS }),
+                        fetch("/api/stats", { headers: ADMIN_HEADERS }).catch(() => null),
+                    ]);
+                    if (!subsRes.ok) throw new Error(`فشل جلب الاشتراكات (HTTP ${subsRes.status})`);
+                    const subs = await subsRes.json();
+                    const stats = statsRes && statsRes.ok ? await statsRes.json() : {};
+                    data = {
+                        exported_at: new Date().toISOString(),
+                        version: 1,
+                        stats,
+                        subscriptions: subs,
+                    };
+                }
+
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+                a.href = url;
+                a.download = `subscriptions_db_${stamp}.json`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+
+                const count = Array.isArray(data.subscriptions) ? data.subscriptions.length : "?";
+                status.textContent = `✅ تم التصدير بنجاح (${count} سجل)`;
+                status.className = "db-json-status ok";
+                showCopyToast("✅ تم تصدير قاعدة البيانات");
+            } catch (err) {
+                status.textContent = `❌ فشل التصدير: ${err.message}`;
+                status.className = "db-json-status err";
+                alert(`❌ فشل تصدير قاعدة البيانات: ${err.message}`);
+            }
+        }
+
+        function triggerImportJSON() {
+            document.getElementById("db-json-file").value = "";
+            document.getElementById("db-json-file").click();
+        }
+
+        async function handleImportJSON(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            const status = document.getElementById("db-json-status");
+            status.textContent = `⏳ جارٍ قراءة الملف (${file.name})...`;
+            status.className = "db-json-status";
+
+            try {
+                const text = await file.text();
+                let parsed;
+                try { parsed = JSON.parse(text); }
+                catch { throw new Error("الملف ليس JSON صالحاً"); }
+
+                let items = [];
+                if (Array.isArray(parsed)) items = parsed;
+                else if (Array.isArray(parsed.subscriptions)) items = parsed.subscriptions;
+                else if (Array.isArray(parsed.data)) items = parsed.data;
+                else throw new Error("لم يتم العثور على مصفوفة اشتراكات في الملف");
+
+                if (!items.length) throw new Error("الملف لا يحتوي على أي سجلات");
+
+                const mode = confirm(
+                    `عدد السجلات في الملف: ${items.length}\n\n` +
+                    `اضغط "موافق" للدمج (تحديث الموجود وإضافة الجديد).\n` +
+                    `اضغط "إلغاء" للاستبدال الكامل (حذف كل الحالي ثم استيراد).`
+                ) ? "merge" : "replace";
+
+                if (mode === "replace") {
+                    if (!confirm("⚠️ سيتم حذف جميع الأكواد الحالية نهائياً. هل أنت متأكد؟")) {
+                        status.textContent = "تم الإلغاء";
+                        status.className = "db-json-status";
+                        return;
+                    }
+                }
+
+                status.textContent = `⏳ جارٍ الاستيراد (${mode === "merge" ? "دمج" : "استبدال"})...`;
+
+                let res = await fetch(`${ADMIN_API}/database/import`, {
+                    method: "POST",
+                    headers: { ...ADMIN_HEADERS, "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        mode,
+                        items,
+                        contacts: parsed.contacts || [],
+                        recovery_codes: parsed.recovery_codes || [],
+                        admin_audit_logs: parsed.admin_audit_logs || [],
+                    }),
+                });
+
+                if (res.ok) {
+                    const result = await res.json();
+                    status.textContent = `✅ ${result.message || "تم الاستيراد"}`;
+                    status.className = "db-json-status ok";
+                    showCopyToast("✅ تم استيراد قاعدة البيانات");
+                    await silentSync();
+                    return;
+                }
+
+                const errData = await res.json().catch(() => ({}));
+                throw new Error(errData.detail || `HTTP ${res.status}`);
+            } catch (err) {
+                status.textContent = `❌ ${err.message}`;
+                status.className = "db-json-status err";
+                alert(`❌ فشل استيراد قاعدة البيانات: ${err.message}`);
+            }
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  فلترة حسب الباقة
+        // ═══════════════════════════════════════════════════════════
+        function getPlanMonths(s) {
+            const dur = Number(s.duration_minutes || 0);
+            if (dur > 0) {
+                const months = Math.round(dur / (30 * 24 * 60));
+                if (months >= 1 && months <= 12) return months;
+            }
+            const label = String(s.plan_label || "");
+            if (label.includes("سنوي") || label.includes("12")) return 12;
+            const m = label.match(/(\d+)/);
+            if (m) {
+                const n = parseInt(m[1], 10);
+                if (n >= 1 && n <= 12) return n;
+            }
+            const start = Number(s.subscription_started_at || s.activated_at || 0);
+            const expires = Number(s.subscription_expires_at || s.expires_at || 0);
+            if (start && expires && expires > start) {
+                const days = (expires - start) / 86400000;
+                const months = Math.round(days / 30);
+                if (months >= 1 && months <= 12) return months;
+            }
+            return null;
+        }
+
+        function isNoSubscription(s) {
+            if (!s.current_user_id && !s.bound_user_id) return true;
+            if (s.account_status === "suspended" || s.account_status === "expired") return true;
+            if (!s.is_active) return true;
+            const expires = Number(s.subscription_expires_at || s.expires_at || 0);
+            if (expires && Date.now() >= expires) return true;
+            return false;
+        }
+
+        function matchesPlanFilter(s) {
+            if (currentPlanFilter === "all") return true;
+            if (currentPlanFilter === "no_sub") return isNoSubscription(s);
+            const months = getPlanMonths(s);
+            return months != null && String(months) === currentPlanFilter;
+        }
+
+        function setPlanFilter(planKey) {
+            currentPlanFilter = planKey;
+            document.querySelectorAll(".plan-pill").forEach(p => {
+                p.classList.toggle("active", p.dataset.plan === planKey);
+            });
+            document.querySelectorAll(".plan-stat-card").forEach(c => {
+                c.classList.toggle("active", c.dataset.plan === planKey);
+            });
+            applyFilters();
+        }
+
+        function renderPlanFilters() {
+            const container = document.getElementById("plan-pills");
+            if (!container) return;
+
+            const counts = { all: allSubs.length, no_sub: 0 };
+            for (let m = 1; m <= 12; m++) counts[String(m)] = 0;
+
+            allSubs.forEach(s => {
+                if (isNoSubscription(s)) counts.no_sub++;
+                const months = getPlanMonths(s);
+                if (months != null) counts[String(months)]++;
+            });
+
+            const planNames = {
+                "1": "شهر واحد", "2": "شهران", "3": "3 أشهر",
+                "4": "4 أشهر", "5": "5 أشهر", "6": "6 أشهر",
+                "7": "7 أشهر", "8": "8 أشهر", "9": "9 أشهر",
+                "10": "10 أشهر", "11": "11 شهراً", "12": "12 شهراً (سنوي)",
+            };
+
+            let html = `
+                <button class="plan-pill ${currentPlanFilter === "all" ? "active" : ""}"
+                        data-plan="all" onclick="setPlanFilter('all')">
+                    🔲 الكل <span class="plan-count">${counts.all}</span>
+                </button>
+                <button class="plan-pill no-sub ${currentPlanFilter === "no_sub" ? "active" : ""}"
+                        data-plan="no_sub" onclick="setPlanFilter('no_sub')">
+                    ⛔ بدون اشتراك <span class="plan-count">${counts.no_sub}</span>
+                </button>
+            `;
+
+            for (let m = 1; m <= 12; m++) {
+                const key = String(m);
+                const cnt = counts[key];
+                if (cnt === 0 && currentPlanFilter !== key) continue;
+                html += `
+                    <button class="plan-pill ${currentPlanFilter === key ? "active" : ""}"
+                            data-plan="${key}" onclick="setPlanFilter('${key}')">
+                        📅 ${planNames[key]} <span class="plan-count">${cnt}</span>
+                    </button>
+                `;
+            }
+
+            container.innerHTML = html;
+        }
+
+        function renderPlanStats() {
+            const grid = document.getElementById("plan-stats-grid");
+            if (!grid) return;
+
+            const counts = { no_sub: 0 };
+            for (let m = 1; m <= 12; m++) counts[String(m)] = 0;
+
+            allSubs.forEach(s => {
+                if (isNoSubscription(s)) counts.no_sub++;
+                const months = getPlanMonths(s);
+                if (months != null) counts[String(months)]++;
+            });
+
+            const planNames = {
+                "1": "شهر واحد", "2": "شهران", "3": "3 أشهر",
+                "4": "4 أشهر", "5": "5 أشهر", "6": "6 أشهر",
+                "7": "7 أشهر", "8": "8 أشهر", "9": "9 أشهر",
+                "10": "10 أشهر", "11": "11 شهراً", "12": "سنوي",
+            };
+
+            let html = `
+                <div class="plan-stat-card no-sub ${currentPlanFilter === "no_sub" ? "active" : ""}"
+                     data-plan="no_sub" onclick="setPlanFilter('no_sub')">
+                    <span class="plan-stat-value">${counts.no_sub}</span>
+                    <span class="plan-stat-label">⛔ بدون اشتراك</span>
+                </div>
+            `;
+
+            for (let m = 1; m <= 12; m++) {
+                const key = String(m);
+                if (counts[key] === 0 && currentPlanFilter !== key) continue;
+                html += `
+                    <div class="plan-stat-card ${currentPlanFilter === key ? "active" : ""}"
+                         data-plan="${key}" onclick="setPlanFilter('${key}')">
+                        <span class="plan-stat-value">${counts[key]}</span>
+                        <span class="plan-stat-label">📅 ${planNames[key]}</span>
+                    </div>
+                `;
+            }
+
+            grid.innerHTML = html;
+        }
+
+        // ═══════════════════════════════════════════════════════════
         //  الفلترة والعرض
         // ═══════════════════════════════════════════════════════════
         function setFilter(type, btn) {
@@ -992,6 +1417,9 @@
                     || String(s.os_version || "").toLowerCase().includes(currentSearch)
                     || String(s.install_uuid || "").toLowerCase().includes(currentSearch);
                 if (!matchSearch) return false;
+
+                if (!matchesPlanFilter(s)) return false;
+
                 const isExpired = (s.account_status === 'expired') || (s.expires_at && Date.now() >= Number(s.expires_at));
                 const isSuspended = s.account_status === 'suspended';
                 const isUnused = !s.current_user_id && !s.bound_user_id;
@@ -1003,6 +1431,8 @@
                 return true;
             });
             renderUI();
+            renderPlanFilters();
+            renderPlanStats();
         }
 
         function getStatus(s) {
@@ -1024,7 +1454,7 @@
             updateStats();
             const tbody = document.getElementById("subs-table-body");
             if (!filteredSubs.length) {
-                tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:20px;">لا توجد نتائج</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:20px;">لا توجد نتائج</td></tr>`;
                 updatePagination();
                 return;
             }
@@ -1053,9 +1483,11 @@
                     bindLabel = parts.join(' ');
                 }
 
+                const elapsedCell = buildElapsedCell(s);
+
                 const remaining = computeRemainingMinutes(s);
                 let remainingLabel = '';
-                if (!s.is_lifetime && remaining != null) {
+                if (!s.is_lifetime && remaining != null && remaining > 0) {
                     remainingLabel = `<br><span style="font-size:0.75em; color:#666;">متبقي: ${fmtMinutes(remaining)}</span>`;
                 }
 
@@ -1068,6 +1500,7 @@
                     <td>${bindLabel}</td>
                     <td>${s.user_fullname || '<span style="color:#ccc">—</span>'}</td>
                     <td>${getDeviceIcon(s.os_version)} ${s.os_version || '-'}</td>
+                    ${elapsedCell}
                     <td style="direction:ltr; text-align:right;">${s.is_lifetime ? '∞' : fmtEpoch(s.expires_at)}${remainingLabel}</td>
                     <td><span class="status-badge ${st.cls}">${st.text}</span> ${restoreBadge}</td>
                     <td>
@@ -1091,15 +1524,24 @@
         function updateStats() {
             let active = 0, expired = 0, unused = 0, suspended = 0, restored = 0;
             let boundEmail = 0, boundPhone = 0;
+            let pctSum = 0, pctCount = 0;
+
             allSubs.forEach(s => {
                 if (!s.current_user_id && !s.bound_user_id) unused++;
                 else if (s.account_status === 'suspended') suspended++;
                 else if (s.account_status === 'expired' || (s.expires_at && Date.now() >= Number(s.expires_at))) expired++;
                 else if (s.is_active) active++;
+
                 if ((s.restore_count || 0) > 0) restored++;
                 if (s.bound_email) boundEmail++;
                 if (s.bound_phone) boundPhone++;
+
+                if (!s.is_lifetime && s.is_active) {
+                    const pct = computeUsagePercent(s);
+                    if (pct != null) { pctSum += pct; pctCount++; }
+                }
             });
+
             document.getElementById("stat-unused").textContent = unused;
             document.getElementById("stat-active").textContent = active;
             document.getElementById("stat-expired").textContent = expired;
@@ -1107,6 +1549,10 @@
             document.getElementById("stat-restored").textContent = restored;
             document.getElementById("stat-bound-email").textContent = boundEmail;
             document.getElementById("stat-bound-phone").textContent = boundPhone;
+
+            const avgElapsed = pctCount > 0 ? Math.round(pctSum / pctCount) : 0;
+            const avgEl = document.getElementById("stat-avg-elapsed");
+            if (avgEl) avgEl.textContent = `${avgElapsed}%`;
         }
         function updatePagination() {
             document.getElementById("page-info").textContent = `إظهار ${filteredSubs.length} من إجمالي ${allSubs.length} كود`;
@@ -1115,17 +1561,21 @@
             document.querySelectorAll(".row-select").forEach(cb => cb.checked = checked);
         }
 
+        // ═══════════════════════════════════════════════════════════
+        //  تحميل البيانات
+        // ═══════════════════════════════════════════════════════════
         async function loadSubs(silent = false) {
             if (isRefreshing) return;
             isRefreshing = true;
             const ind = document.getElementById("refresh-indicator");
             if (ind) ind.style.transform = "rotate(180deg)";
             try {
-                const res = await fetch(API);
+                const res = await fetch(API, { headers: ADMIN_HEADERS });
                 if (!res.ok) throw new Error("فشل الاتصال");
                 const data = await res.json();
                 allSubs = data;
                 applyFilters();
+                loadStats();
             } catch (err) {
                 if (!silent) alert("تعذر تحميل البيانات: " + err.message);
             } finally {
@@ -1136,11 +1586,49 @@
 
         async function loadStats() {
             try {
-                const res = await fetch("/api/stats");
+                const res = await fetch("/api/stats", { headers: ADMIN_HEADERS });
                 if (!res.ok) return;
                 const data = await res.json();
                 document.getElementById("stat-recovery").textContent = data.active_recovery_codes ?? 0;
             } catch {}
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  تحديث فوري بدون إعادة تحميل
+        // ═══════════════════════════════════════════════════════════
+        function upsertSubLocal(newSub, oldCode = null) {
+            if (!newSub || !newSub.code) return;
+
+            if (oldCode && oldCode.toUpperCase() !== newSub.code.toUpperCase()) {
+                allSubs = allSubs.filter(s => String(s.code).toUpperCase() !== oldCode.toUpperCase());
+            }
+
+            const idx = allSubs.findIndex(s => String(s.code).toUpperCase() === newSub.code.toUpperCase());
+            if (idx >= 0) {
+                allSubs[idx] = { ...allSubs[idx], ...newSub };
+            } else {
+                allSubs.unshift(newSub);
+            }
+
+            applyFilters();
+            loadStats();
+        }
+
+        function removeSubLocal(code) {
+            allSubs = allSubs.filter(s => String(s.code).toUpperCase() !== String(code).toUpperCase());
+            applyFilters();
+            loadStats();
+        }
+
+        async function silentSync() {
+            try {
+                const res = await fetch(API, { headers: ADMIN_HEADERS });
+                if (!res.ok) return;
+                const data = await res.json();
+                allSubs = data;
+                applyFilters();
+                loadStats();
+            } catch { }
         }
 
         // ═══════════════════════════════════════════════════════════
@@ -1164,6 +1652,11 @@
             const start = s.created_at ? new Date(s.created_at) : new Date();
             document.getElementById("start_date").value = start.toISOString().slice(0, 10);
             recalcExpiry();
+            const notice = document.getElementById("code-change-notice");
+            notice.dataset.originalPlan = document.getElementById("plan_select").value;
+            notice.classList.add("hidden");
+            showCodeRegenerateButton();
+
             if (s.current_user_id || s.bound_user_id) {
                 selectUser({
                     bound_user_id: s.bound_user_id,
@@ -1186,22 +1679,38 @@
 
         async function deleteSub(code) {
             if (!confirm(`هل أنت متأكد من حذف الكود "${code}"؟`)) return;
+            removeSubLocal(code);
             const res = await safeFetch(`${API}/${encodeURIComponent(code)}`, { method: "DELETE" });
-            if (res) loadSubs(false);
+            if (!res) { silentSync(); return; }
+            silentSync();
         }
 
         async function suspendAccount(accountId) {
             if (!accountId) return alert("لا يوجد حساب مرتبط لإيقافه");
             if (!confirm(`إيقاف الحساب "${accountId}"؟`)) return;
+
+            allSubs.forEach(s => {
+                if (s.account_id === accountId) s.account_status = "suspended";
+            });
+            applyFilters();
+
             const res = await safeFetch(`${API}/${encodeURIComponent(accountId)}/suspend`, { method: "POST" });
-            if (res) loadSubs(false);
+            if (!res) { silentSync(); return; }
+            silentSync();
         }
 
         async function reactivateAccount(accountId) {
             if (!accountId) return alert("لا يوجد حساب مرتبط");
             if (!confirm(`إعادة تفعيل الحساب "${accountId}"؟`)) return;
+
+            allSubs.forEach(s => {
+                if (s.account_id === accountId) s.account_status = "active";
+            });
+            applyFilters();
+
             const res = await safeFetch(`${API}/${encodeURIComponent(accountId)}/reactivate`, { method: "POST" });
-            if (res) loadSubs(false);
+            if (!res) { silentSync(); return; }
+            silentSync();
         }
 
         // ═══════════════════════════════════════════════════════════
@@ -1223,7 +1732,7 @@
             document.getElementById("binding-overlay").classList.remove("hidden");
 
             try {
-                const res = await fetch(`${API}/${encodeURIComponent(code)}`);
+                const res = await fetch(`${API}/${encodeURIComponent(code)}`, { headers: ADMIN_HEADERS });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const sub = await res.json();
 
@@ -1287,7 +1796,16 @@
             } else {
                 document.getElementById("binding-status").textContent = `✅ تم ربط البريد: ${result.bound_email}`;
                 document.getElementById("binding-status").style.color = "#2e7d32";
-                loadSubs(true);
+
+                const sub = allSubs.find(s => String(s.code).toUpperCase() === currentBindingCode.toUpperCase());
+                if (sub) {
+                    sub.bound_email = result.bound_email;
+                    sub.bound_email_verified_at = new Date().toISOString();
+                    sub.binding_method = "admin";
+                    sub.binding_updated_at = new Date().toISOString();
+                    applyFilters();
+                }
+                silentSync();
                 openBinding(currentBindingCode);
             }
         }
@@ -1314,7 +1832,16 @@
             } else {
                 document.getElementById("binding-status").textContent = `✅ تم ربط الهاتف: ${result.bound_phone}`;
                 document.getElementById("binding-status").style.color = "#2e7d32";
-                loadSubs(true);
+
+                const sub = allSubs.find(s => String(s.code).toUpperCase() === currentBindingCode.toUpperCase());
+                if (sub) {
+                    sub.bound_phone = result.bound_phone;
+                    sub.bound_phone_verified_at = new Date().toISOString();
+                    sub.binding_method = "admin";
+                    sub.binding_updated_at = new Date().toISOString();
+                    applyFilters();
+                }
+                silentSync();
                 openBinding(currentBindingCode);
             }
         }
@@ -1336,7 +1863,7 @@
                 document.getElementById("binding-status").textContent = "✅ تم التحقق والربط";
                 document.getElementById("binding-status").style.color = "#2e7d32";
                 document.getElementById("otp-block").classList.add("hidden");
-                loadSubs(true);
+                silentSync();
                 openBinding(currentBindingCode);
             } else {
                 document.getElementById("binding-status").textContent = `❌ ${result.message}`;
@@ -1347,14 +1874,22 @@
         async function submitUnbind(field) {
             const fieldName = field === "email" ? "البريد" : "الهاتف";
             if (!confirm(`فك ربط ${fieldName} من الكود "${currentBindingCode}"؟`)) return;
+
+            const sub = allSubs.find(s => String(s.code).toUpperCase() === currentBindingCode.toUpperCase());
+            if (sub) {
+                if (field === "email") { sub.bound_email = null; sub.bound_email_verified_at = null; }
+                else { sub.bound_phone = null; sub.bound_phone_verified_at = null; }
+                applyFilters();
+            }
+
             const result = await safeFetch(
                 `${ADMIN_API}/profiles/${encodeURIComponent(currentBindingCode)}/unbind?field=${field}`,
                 { method: "POST" }
             );
-            if (!result) return;
+            if (!result) { silentSync(); return; }
             showCopyToast(`✅ تم فك ربط ${fieldName}`);
             await openBinding(currentBindingCode);
-            loadSubs(true);
+            silentSync();
         }
 
         // ═══════════════════════════════════════════════════════════
@@ -1475,14 +2010,17 @@
         // ═══════════════════════════════════════════════════════════
         document.getElementById("sub-form").addEventListener("submit", async (e) => {
             e.preventDefault();
+
             const originalCode = document.getElementById("sub-code-hidden").value;
             const isEdit = !!originalCode;
             const codeValue = document.getElementById("code").value.trim().toUpperCase();
             if (!codeValue) return alert("❌ يرجى توليد كود أولاً");
+
             const planKey = document.getElementById("plan_select").value;
             const plan = PLANS[planKey];
             const boundEmail = document.getElementById("bound_email_input").value.trim();
             const boundPhone = document.getElementById("bound_phone_input").value.trim();
+
             const body = {
                 code: codeValue,
                 plan_label: plan.label,
@@ -1498,11 +2036,23 @@
                 account_id: document.getElementById("account_id").value.trim() || null,
                 account_type: document.getElementById("account_type").value,
                 account_status: document.getElementById("account_status").value,
-                expires_at: document.getElementById("expires_at").value ? parseInt(document.getElementById("expires_at").value, 10) : null,
+                expires_at: document.getElementById("expires_at").value
+                    ? parseInt(document.getElementById("expires_at").value, 10) : null,
                 notes: document.getElementById("notes").value.trim(),
             };
-            const method = isEdit ? "PUT" : "POST";
-            const url = isEdit ? `${API}/${encodeURIComponent(originalCode)}` : API;
+
+            const codeChanged = isEdit && codeValue !== originalCode.toUpperCase();
+            if (codeChanged) {
+                if (!confirm(`سيتم حذف الكود القديم (${originalCode}) وإنشاء الكود الجديد (${codeValue}). متابعة؟`)) {
+                    return;
+                }
+                const delRes = await safeFetch(`${API}/${encodeURIComponent(originalCode)}`, { method: "DELETE" });
+                if (!delRes) return;
+            }
+
+            const method = (isEdit && !codeChanged) ? "PUT" : "POST";
+            const url = method === "PUT" ? `${API}/${encodeURIComponent(originalCode)}` : API;
+
             const result = await safeFetch(url, {
                 method,
                 headers: { "Content-Type": "application/json" },
@@ -1510,32 +2060,73 @@
             });
             if (!result) return;
 
-            if (boundEmail || boundPhone) {
-                if (boundEmail) {
-                    await safeFetch(
-                        `${ADMIN_API}/profiles/${encodeURIComponent(codeValue)}/bind-email`,
-                        {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ email: boundEmail, method: "admin", reason: "من نموذج الإضافة" }),
-                        }
-                    );
-                }
-                if (boundPhone) {
-                    await safeFetch(
-                        `${ADMIN_API}/profiles/${encodeURIComponent(codeValue)}/bind-phone`,
-                        {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ phone: boundPhone, method: "admin", reason: "من نموذج الإضافة" }),
-                        }
-                    );
-                }
+            if (boundEmail) {
+                await safeFetch(`${ADMIN_API}/profiles/${encodeURIComponent(codeValue)}/bind-email`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email: boundEmail, method: "admin", reason: "من نموذج الإضافة" }),
+                });
             }
+            if (boundPhone) {
+                await safeFetch(`${ADMIN_API}/profiles/${encodeURIComponent(codeValue)}/bind-phone`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ phone: boundPhone, method: "admin", reason: "من نموذج الإضافة" }),
+                });
+            }
+
             closeModal();
-            loadSubs(false);
-            loadStats();
+
+            const optimistic = {
+                ...(isEdit ? allSubs.find(s => String(s.code).toUpperCase() === originalCode.toUpperCase()) || {} : {}),
+                ...body,
+                code: codeValue,
+                bound_email: boundEmail || null,
+                bound_phone: boundPhone || null,
+                updated_at: new Date().toISOString(),
+            };
+            upsertSubLocal(optimistic, originalCode || null);
+            silentSync();
         });
+
+        // ═══════════════════════════════════════════════════════════
+        //  المزامنة الدورية الذكية
+        // ═══════════════════════════════════════════════════════════
+        function startAutoRefresh() {
+            if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+            autoRefreshTimer = setInterval(async () => {
+                if (document.hidden) return;
+                if (!document.getElementById("modal-overlay").classList.contains("hidden")) return;
+
+                try {
+                    const res = await fetch(API, { headers: ADMIN_HEADERS });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    const hash = JSON.stringify(data.map(s => [
+                        s.code, s.account_status, s.is_active,
+                        s.bound_email, s.bound_phone, s.expires_at
+                    ]));
+                    if (hash === lastDataHash) return;
+                    lastDataHash = hash;
+                    allSubs = data;
+                    applyFilters();
+                    loadStats();
+                } catch { }
+            }, 15000);
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  تحديث الفترة المنقضية كل دقيقة
+        // ═══════════════════════════════════════════════════════════
+        function startElapsedTicker() {
+            if (elapsedTickTimer) clearInterval(elapsedTickTimer);
+            elapsedTickTimer = setInterval(() => {
+                if (document.hidden) return;
+                if (!document.getElementById("modal-overlay").classList.contains("hidden")) return;
+                if (!document.getElementById("details-overlay").classList.contains("hidden")) return;
+                renderUI();
+            }, 60000);
+        }
     </script>
 </body>
 </html>
