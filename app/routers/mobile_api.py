@@ -3,6 +3,7 @@
 #  متوافقة مع: models.py + crud.py + schemas.py + database.py
 #  تشمل: connect/activate/verify/usage/review/restore
 #         + recover-identity (استعادة الهوية عبر الإيميل/الجوال)
+#         + تحسينات: حساب duration_minutes + تحديث plan_label
 # ═══════════════════════════════════════════════════════════════════
 
 import os
@@ -548,6 +549,12 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
         })
     else:
         code = f"DEV-{_uuid.uuid4().hex[:12].upper()}"
+        # ═══ تحسين: حساب المدة الفعلية من الطلب ═══
+        computed_duration = 43200  # افتراضي: شهر
+        if req.subscription_started_at and req.subscription_expires_at:
+            diff_ms = int(req.subscription_expires_at) - int(req.subscription_started_at)
+            if diff_ms > 0:
+                computed_duration = max(1, diff_ms // 60000)
         db.execute(text("""
             INSERT INTO subscription_codes (
                 code, plan_label, is_subscribed, is_active, is_trial, is_lifetime,
@@ -567,7 +574,7 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
                 subscription_started_at, subscription_expires_at, remaining_minutes
             ) VALUES (
                 :code, 'FREE', TRUE, FALSE, FALSE, FALSE,
-                43200, NULL, 0,
+                :computed_duration, NULL, 0,
                 :user_id, :user_id, :public_ip,
                 NULL, NULL, '',
                 NOW(), NOW(),
@@ -588,6 +595,7 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
         """), {
             **req.model_dump(exclude={"bound_email", "bound_phone"}),
             "code": code,
+            "computed_duration": computed_duration,  # ⬅️ تحسين
             "bound_email": bound_email,
             "bound_phone": bound_phone,
             "req_started": req.subscription_started_at or now_ms,
@@ -732,6 +740,8 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
                 CASE WHEN (:bound_email IS NOT NULL OR :bound_phone IS NOT NULL)
                      THEN 'app_activate' ELSE NULL END
             ),
+            duration_minutes = COALESCE(NULLIF(duration_minutes, 0), :duration_minutes),
+            plan_label = COALESCE(NULLIF(plan_label, ''), :plan_label),
             activated_at = COALESCE(activated_at, :now_ms),
             subscription_started_at = COALESCE(subscription_started_at, :now_ms),
             subscription_expires_at = COALESCE(subscription_expires_at, :expires_ms),
@@ -765,6 +775,8 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
         "code": code_clean,
         "now_ms": now_ms,
         "expires_ms": expires_ms,
+        "duration_minutes": duration_minutes,   # ⬅️ تحسين
+        "plan_label": plan_label,               # ⬅️ تحسين
         "account_id": (req.account_id.strip().lower() if req.account_id else None),
         "account_type": req.account_type,
         "recovery_hash": recovery_hash,
@@ -1054,7 +1066,6 @@ def recover_identity(req: RecoverIdentityRequest, db: Session = Depends(get_db))
     if not email and not phone:
         raise HTTPException(status_code=400, detail="يجب إرسال email أو phone")
 
-    # البحث بالإيميل أو الجوال (في bound_email / bound_phone / account_id)
     row = db.execute(text("""
         SELECT
             code, account_id, account_type, plan_label,
@@ -1087,7 +1098,6 @@ def recover_identity(req: RecoverIdentityRequest, db: Session = Depends(get_db))
             message="الحساب موجود لكن لا يوجد معرف قديم مرتبط به",
         )
 
-    # إن كان current_user_id مطابقًا للمعرف الجديد → لا حاجة للاستعادة
     if m.get("current_user_id") == req.current_user_id:
         return RecoverIdentityResponse(
             found=True,
@@ -1105,12 +1115,10 @@ def recover_identity(req: RecoverIdentityRequest, db: Session = Depends(get_db))
             restore_count=m.get("restore_count") or 0,
         )
 
-    # إنشاء confirm_token صالح 5 دقائق
     raw_token = secrets.token_urlsafe(24)
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     expires_at = now_ms + 5 * 60 * 1000
 
-    # تخزين التوكن في admin_audit_log كجدول مؤقت
     try:
         db.execute(text("""
             INSERT INTO admin_audit_log (
@@ -1134,7 +1142,6 @@ def recover_identity(req: RecoverIdentityRequest, db: Session = Depends(get_db))
         })
         db.commit()
     except Exception as e:
-        # إن لم يوجد جدول admin_audit_log، نستخدم طريقة بديلة
         print(f"⚠️ فشل تخزين token: {e}")
 
     return RecoverIdentityResponse(
@@ -1174,7 +1181,6 @@ def confirm_recover_identity(
     """
     now_ms = _now_ms()
 
-    # البحث عن التوكن
     token_hash = hashlib.sha256(req.confirm_token.strip().encode("utf-8")).hexdigest()
     token_row = db.execute(text("""
         SELECT id, target_code, target_account_id, metadata_json
@@ -1204,7 +1210,6 @@ def confirm_recover_identity(
     if not code:
         raise HTTPException(status_code=400, detail="لم يتم العثور على الحساب")
 
-    # جلب الصف
     sub_row = db.execute(text("""
         SELECT code, account_id, account_status, bound_user_id, current_user_id,
                subscription_expires_at, expires_at, remaining_minutes,
@@ -1218,7 +1223,6 @@ def confirm_recover_identity(
 
     m = dict(sub_row._mapping)
 
-    # تحديث current_user_id إلى المعرف الجديد، مع الاحتفاظ بـ bound_user_id
     db.execute(text("""
         UPDATE subscription_codes SET
             current_user_id = :new_user_id,
@@ -1254,7 +1258,6 @@ def confirm_recover_identity(
     })
     db.commit()
 
-    # حذف الصفوف المؤقتة (DEV-*) التي أُنشئت بعد الفورمات
     if req.current_user_id:
         try:
             db.execute(text("""
@@ -1285,7 +1288,6 @@ def confirm_recover_identity(
         },
     )
 
-    # حذف التوكن (لمنع إعادة الاستخدام)
     try:
         db.execute(
             text("DELETE FROM admin_audit_log WHERE id = :id"),
