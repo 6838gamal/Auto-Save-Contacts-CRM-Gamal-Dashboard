@@ -1,6 +1,7 @@
 # ═══════════════════════════════════════════════════════════════════
-#  crud.py — النسخة الكاملة
+#  crud.py — النسخة الكاملة النهائية
 #  يشمل: حساب الحقول الزمنية (elapsed/remaining/usage_percent)
+#         + log_admin_audit (جديد)
 # ═══════════════════════════════════════════════════════════════════
 
 from sqlalchemy.orm import Session
@@ -181,7 +182,6 @@ def is_subscription_active(db: Session, current_user_id: str) -> bool:
 
 def create_subscription(db: Session, sub: schemas.SubscriptionCreate):
     data = sub.model_dump()
-    # احذف الحقول المشتقة (غير موجودة في DB)
     for f in ("elapsed_minutes", "remaining_seconds", "elapsed_seconds", "usage_percent"):
         data.pop(f, None)
     if data.get("code"):
@@ -837,6 +837,47 @@ def write_admin_audit(
             reason=reason,
             ip_address=ip_address,
             metadata_json=json.dumps(metadata, ensure_ascii=False) if metadata else None,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return row
+    except Exception:
+        db.rollback()
+        return None
+
+
+def log_admin_audit(
+    db: Session,
+    admin_id: str,
+    action: str,
+    target_code: str = None,
+    target_account_id: str = None,
+    field_name: str = None,
+    old_value: str = None,
+    new_value: str = None,
+    reason: str = None,
+    ip_address: str = None,
+    metadata_json: str = None,
+):
+    """
+    واجهة مبسّطة لكتابة سجل تدقيق (تُستدعى من مسارات الاستيراد/التصدير).
+    تقبل metadata_json كنص JSON جاهز (بخلاف write_admin_audit الذي يقبل dict).
+    """
+    if not _table_exists(db, "admin_audit_log"):
+        return None
+    try:
+        row = models.AdminAuditLog(
+            admin_id=admin_id,
+            action=action,
+            target_code=(target_code.strip().upper() if target_code else None),
+            target_account_id=(target_account_id.strip().lower() if target_account_id else None),
+            field_name=field_name,
+            old_value=str(old_value) if old_value is not None else None,
+            new_value=str(new_value) if new_value is not None else None,
+            reason=reason,
+            ip_address=ip_address,
+            metadata_json=metadata_json,
         )
         db.add(row)
         db.commit()
