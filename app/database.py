@@ -1,7 +1,7 @@
 # ═══════════════════════════════════════════════════════════════════
 #  database.py — النسخة الكاملة (PostgreSQL)
 #  يشمل: الاتصال + create_all + ترحيل أعمدة الربط/الاستعادة/التدقيق
-#         + الفهارس الفريدة + backfill
+#         + الفهارس الفريدة + backfill + إصلاح contacts
 # ═══════════════════════════════════════════════════════════════════
 
 import os
@@ -88,7 +88,7 @@ _SUBSCRIPTION_COLUMN_MIGRATIONS = [
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS remaining_minutes BIGINT",
 
     # ═══════════════════════════════════════════════════════
-    #  جديد — ربط الإيميل / الرقم
+    #  ربط الإيميل / الرقم
     # ═══════════════════════════════════════════════════════
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS bound_email VARCHAR(190)",
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS bound_email_verified_at BIGINT",
@@ -99,7 +99,7 @@ _SUBSCRIPTION_COLUMN_MIGRATIONS = [
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS binding_updated_by VARCHAR(120)",
 
     # ═══════════════════════════════════════════════════════
-    #  جديد — قفل تفاؤلي + حماية زمنية
+    #  قفل تفاؤلي + حماية زمنية
     # ═══════════════════════════════════════════════════════
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS identity_version INT DEFAULT 1",
     "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS last_seen_epoch_ms BIGINT",
@@ -115,7 +115,7 @@ _SUBSCRIPTION_COLUMN_MIGRATIONS = [
     "CREATE INDEX IF NOT EXISTS ix_sub_fullname ON subscription_codes(user_fullname) WHERE user_fullname IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS ix_sub_account_status ON subscription_codes(account_id, account_status)",
 
-    # ===== فهارس فريدة جزئية (جديد) =====
+    # ===== فهارس فريدة جزئية =====
     """
     CREATE UNIQUE INDEX IF NOT EXISTS ux_sub_bound_email
     ON subscription_codes(bound_email)
@@ -151,10 +151,11 @@ _USAGE_LOG_COLUMN_MIGRATIONS = [
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  جدول contacts
+#  جدول contacts — مع ضمان الأعمدة للجداول القديمة
 # ═══════════════════════════════════════════════════════════════════
 
 _CONTACTS_MIGRATIONS = [
+    # ─── إنشاء الجدول إن لم يكن موجوداً ───
     """
     CREATE TABLE IF NOT EXISTS contacts (
         id SERIAL PRIMARY KEY,
@@ -169,6 +170,17 @@ _CONTACTS_MIGRATIONS = [
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
     """,
+    # ─── ضمان وجود الأعمدة (للجداول القديمة) ───
+    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS device_id VARCHAR",
+    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS account_id VARCHAR(190)",
+    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS name VARCHAR(120)",
+    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS phone VARCHAR(40)",
+    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS email VARCHAR(120)",
+    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS notes TEXT",
+    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS extra_json TEXT",
+    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS saved_at TIMESTAMPTZ DEFAULT NOW()",
+    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()",
+    # ─── الفهارس (بعد ضمان الأعمدة) ───
     "CREATE INDEX IF NOT EXISTS ix_contacts_device ON contacts(device_id)",
     "CREATE INDEX IF NOT EXISTS ix_contacts_account ON contacts(account_id)",
     "CREATE INDEX IF NOT EXISTS ix_contacts_phone ON contacts(phone)",
@@ -178,7 +190,7 @@ _CONTACTS_MIGRATIONS = [
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  جديد — جدول recovery_codes
+#  جدول recovery_codes
 # ═══════════════════════════════════════════════════════════════════
 
 _RECOVERY_CODES_MIGRATIONS = [
@@ -207,7 +219,7 @@ _RECOVERY_CODES_MIGRATIONS = [
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  جديد — جدول binding_otps
+#  جدول binding_otps
 # ═══════════════════════════════════════════════════════════════════
 
 _BINDING_OTPS_MIGRATIONS = [
@@ -231,7 +243,7 @@ _BINDING_OTPS_MIGRATIONS = [
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  جديد — جدول admin_audit_log
+#  جدول admin_audit_log
 # ═══════════════════════════════════════════════════════════════════
 
 _ADMIN_AUDIT_MIGRATIONS = [
@@ -299,7 +311,6 @@ _DATA_BACKFILL_MIGRATIONS = [
     SET subscription_started_at = activated_at
     WHERE subscription_started_at IS NULL AND activated_at IS NOT NULL
     """,
-    # ===== جديد =====
     """
     UPDATE subscription_codes
     SET identity_version = 1
@@ -314,11 +325,11 @@ _DATA_BACKFILL_MIGRATIONS = [
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  دوال التنفيذ
+#  دوال التنفيذ — مع commit لكل أمر لمنع InFailedSqlTransaction
 # ═══════════════════════════════════════════════════════════════════
 
 def _run_migrations(title: str, statements: list[str], required_table: str = None) -> bool:
-    """مشغّل عام آمن: يتخطى الأخطاء غير الحرجة ويسجّلها."""
+    """مشغّل عام آمن: ينفّذ كل أمر في معاملة مستقلة حتى لا يُفسد الفشل ما بعده."""
     if engine is None:
         return False
     try:
@@ -330,12 +341,15 @@ def _run_migrations(title: str, statements: list[str], required_table: str = Non
                 if not exists:
                     logger.warning(f"⚠️ جدول {required_table} غير موجود — تخطّي {title}")
                     return True
+
             for stmt in statements:
                 try:
                     conn.execute(text(stmt))
+                    conn.commit()
                 except Exception as inner:
+                    conn.rollback()
                     logger.warning(f"⚠️ تخطّي ({title}): {inner}")
-            conn.commit()
+
         logger.info(f"✅ {title}")
         return True
     except Exception as e:
