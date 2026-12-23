@@ -1,11 +1,16 @@
 # ═══════════════════════════════════════════════════════════════════
 #  routers/admin.py — مسارات لوحة التحكم الإدارية
 #  يشمل: PATCH انتقائي، ربط إيميل/رقم، OTP، رموز استعادة، تدقيق
+#         + تصدير/استيراد قاعدة البيانات (JSON)
 # ═══════════════════════════════════════════════════════════════════
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
 from typing import Optional
+from datetime import datetime, timezone
+import json
 
 from .. import schemas, crud
 from ..database import get_db
@@ -135,7 +140,6 @@ def admin_bind_email(
         raise HTTPException(status_code=404, detail=f"الكود '{code}' غير موجود")
 
     if isinstance(result, dict) and "otp_id" in result:
-        # لا نُعيد raw_otp في الاستجابة — يُرسل عبر مزود البريد خارجيًا
         return {
             "status": "otp_issued",
             "otp_id": result["otp_id"],
@@ -357,3 +361,309 @@ def admin_get_audit(
     return schemas.AdminAuditListResponse(
         target_code=sub.code, count=len(items), items=items,
     )
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  تصدير / استيراد قاعدة البيانات (JSON)
+# ═══════════════════════════════════════════════════════════════════
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _model_to_dict(obj) -> dict:
+    """تحويل صف SQLAlchemy إلى dict قابل للتسلسل JSON."""
+    result = {}
+    for col in obj.__table__.columns:
+        val = getattr(obj, col.name)
+        if isinstance(val, datetime):
+            val = val.isoformat()
+        result[col.name] = val
+    return result
+
+
+@router.get("/database/export")
+def admin_export_database(request: Request, db: Session = Depends(get_db)):
+    """
+    تصدير قاعدة البيانات كاملة بصيغة JSON.
+    يشمل: subscriptions, contacts, recovery_codes, admin_audit_logs.
+    """
+    admin_id = get_admin_id(request)
+    try:
+        models = crud.models
+
+        subscriptions = [_model_to_dict(s) for s in db.query(models.Subscription).all()]
+        contacts = [_model_to_dict(c) for c in db.query(models.Contact).all()]
+        recovery_codes = [_model_to_dict(r) for r in db.query(models.RecoveryCode).all()]
+        audit_logs = [_model_to_dict(a) for a in db.query(models.AdminAuditLog).all()]
+
+        payload = {
+            "exported_at": _now_iso(),
+            "exported_by": admin_id,
+            "version": 1,
+            "counts": {
+                "subscriptions": len(subscriptions),
+                "contacts": len(contacts),
+                "recovery_codes": len(recovery_codes),
+                "admin_audit_logs": len(audit_logs),
+            },
+            "subscriptions": subscriptions,
+            "contacts": contacts,
+            "recovery_codes": recovery_codes,
+            "admin_audit_logs": audit_logs,
+        }
+        return JSONResponse(content=payload)
+    except SQLAlchemyError as e:
+        raise HTTPException(status_code=500, detail=f"فشل التصدير: {str(e)}")
+
+
+# الحقول المسموح استيرادها لكل جدول (لتجنب حقن حقول غير مرغوبة)
+_SUB_IMPORT_FIELDS = {
+    "code", "plan_label", "account_id", "account_type", "account_status",
+    "bound_email", "bound_phone", "bound_email_verified_at", "bound_phone_verified_at",
+    "binding_method", "binding_updated_at", "binding_updated_by",
+    "user_fullname", "current_user_id", "bound_user_id", "bound_ip",
+    "is_subscribed", "is_active", "is_trial", "is_lifetime",
+    "duration_minutes", "subscription_started_at", "subscription_expires_at",
+    "expires_at", "restore_count", "last_restored_at", "suspended_at",
+    "restore_requested_at", "notes",
+    "device_id", "android_id", "install_uuid", "device_model", "os_version",
+    "network_type", "public_ip", "local_ip", "location_info",
+    "saved_contacts_count", "max_contacts", "used_contacts",
+    "free_contacts_used", "free_contacts_limit", "free_tier_exhausted",
+    "first_seen", "last_seen", "last_seen_epoch_ms", "last_used_user_id",
+    "app_version", "identity_version",
+    "created_at", "updated_at",
+}
+
+_CONTACT_IMPORT_FIELDS = {
+    "device_id", "account_id", "name", "phone", "email", "notes", "saved_at",
+}
+
+_RECOVERY_IMPORT_FIELDS = {
+    "code", "account_id", "code_hash", "code_prefix", "method",
+    "issued_at", "issued_by", "expires_at", "used_at",
+    "revoked_at", "revoked_by", "attempt_count", "max_attempts",
+}
+
+_AUDIT_IMPORT_FIELDS = {
+    "admin_id", "action", "target_code", "target_account_id",
+    "field_name", "old_value", "new_value", "reason",
+    "ip_address", "metadata_json", "created_at",
+}
+
+
+def _parse_iso_datetime(val):
+    """تحويل نص ISO إلى datetime إن أمكن، وإلا إرجاعه كما هو."""
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val
+    if isinstance(val, str):
+        try:
+            return datetime.fromisoformat(val.replace("Z", "+00:00"))
+        except ValueError:
+            return val
+    return val
+
+
+@router.post("/database/import")
+async def admin_import_database(request: Request, db: Session = Depends(get_db)):
+    """
+    استيراد قاعدة البيانات من JSON.
+    Body: { "mode": "merge" | "replace", "items": [...],
+            "contacts": [...], "recovery_codes": [...], "admin_audit_logs": [...] }
+    - merge: تحديث الموجود (بالكود) وإضافة الجديد
+    - replace: حذف كل الاشتراكات ثم الاستيراد
+    """
+    admin_id = get_admin_id(request)
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="JSON غير صالح")
+
+    mode = (body.get("mode") or "merge").lower()
+    if mode not in ("merge", "replace"):
+        raise HTTPException(status_code=400, detail="mode يجب أن يكون merge أو replace")
+
+    items = body.get("items") or []
+    if not isinstance(items, list) or not items:
+        raise HTTPException(status_code=400, detail="لا توجد سجلات للاستيراد")
+
+    models = crud.models
+    imported = 0
+    updated = 0
+    skipped = 0
+    errors = []
+
+    try:
+        # ─── وضع الاستبدال: حذف كل الجداول أولاً ───
+        if mode == "replace":
+            db.query(models.Contact).delete()
+            db.query(models.RecoveryCode).delete()
+            db.query(models.AdminAuditLog).delete()
+            db.query(models.Subscription).delete()
+            db.flush()
+
+        # ─── استيراد الاشتراكات ───
+        for idx, raw in enumerate(items):
+            if not isinstance(raw, dict):
+                skipped += 1
+                continue
+            code = (raw.get("code") or "").strip().upper()
+            if not code:
+                skipped += 1
+                continue
+
+            try:
+                clean = {}
+                for k, v in raw.items():
+                    if k in _SUB_IMPORT_FIELDS:
+                        if k in ("created_at", "updated_at",
+                                 "bound_email_verified_at", "bound_phone_verified_at",
+                                 "binding_updated_at", "last_restored_at",
+                                 "suspended_at", "restore_requested_at",
+                                 "first_seen", "last_seen"):
+                            clean[k] = _parse_iso_datetime(v)
+                        else:
+                            clean[k] = v
+                clean["code"] = code
+
+                existing = crud.get_subscription(db, code)
+                if existing:
+                    for k, v in clean.items():
+                        if k != "code":
+                            setattr(existing, k, v)
+                    updated += 1
+                else:
+                    obj = models.Subscription(**clean)
+                    db.add(obj)
+                    imported += 1
+            except Exception as e:
+                errors.append(f"السجل #{idx + 1} (code={code}): {str(e)}")
+                skipped += 1
+
+        db.commit()
+
+        # ─── استيراد جهات الاتصال ───
+        contacts_imported = 0
+        contacts_raw = body.get("contacts") or []
+        if isinstance(contacts_raw, list) and contacts_raw:
+            for c in contacts_raw:
+                if not isinstance(c, dict):
+                    continue
+                try:
+                    clean = {k: v for k, v in c.items() if k in _CONTACT_IMPORT_FIELDS}
+                    if clean.get("saved_at"):
+                        clean["saved_at"] = _parse_iso_datetime(clean["saved_at"])
+                    if not clean.get("device_id") or not clean.get("name"):
+                        continue
+                    dup = (
+                        db.query(models.Contact)
+                        .filter_by(
+                            device_id=clean["device_id"],
+                            name=clean["name"],
+                            phone=clean.get("phone"),
+                        )
+                        .first()
+                    )
+                    if dup:
+                        continue
+                    db.add(models.Contact(**clean))
+                    contacts_imported += 1
+                except Exception as e:
+                    errors.append(f"جهة اتصال: {str(e)}")
+            db.commit()
+
+        # ─── استيراد رموز الاستعادة ───
+        recovery_imported = 0
+        recovery_raw = body.get("recovery_codes") or []
+        if isinstance(recovery_raw, list) and recovery_raw:
+            for r in recovery_raw:
+                if not isinstance(r, dict):
+                    continue
+                try:
+                    clean = {k: v for k, v in r.items() if k in _RECOVERY_IMPORT_FIELDS}
+                    for tk in ("issued_at", "expires_at", "used_at", "revoked_at"):
+                        if tk in clean and clean[tk] is not None:
+                            clean[tk] = _parse_iso_datetime(clean[tk])
+                    if not clean.get("code") or not clean.get("code_hash"):
+                        continue
+                    dup = (
+                        db.query(models.RecoveryCode)
+                        .filter_by(code_hash=clean["code_hash"])
+                        .first()
+                    )
+                    if dup:
+                        continue
+                    db.add(models.RecoveryCode(**clean))
+                    recovery_imported += 1
+                except Exception as e:
+                    errors.append(f"رمز استعادة: {str(e)}")
+            db.commit()
+
+        # ─── استيراد سجل التدقيق ───
+        audit_imported = 0
+        audit_raw = body.get("admin_audit_logs") or []
+        if isinstance(audit_raw, list) and audit_raw:
+            for a in audit_raw:
+                if not isinstance(a, dict):
+                    continue
+                try:
+                    clean = {k: v for k, v in a.items() if k in _AUDIT_IMPORT_FIELDS}
+                    if clean.get("created_at"):
+                        clean["created_at"] = _parse_iso_datetime(clean["created_at"])
+                    if not clean.get("admin_id") or not clean.get("action"):
+                        continue
+                    db.add(models.AdminAuditLog(**clean))
+                    audit_imported += 1
+                except Exception as e:
+                    errors.append(f"سجل تدقيق: {str(e)}")
+            db.commit()
+
+        # ─── تسجيل في سجل التدقيق ───
+        try:
+            crud.log_admin_audit(
+                db=db,
+                admin_id=admin_id,
+                action="DATABASE_IMPORT",
+                target_code=None,
+                target_account_id=None,
+                field_name=None,
+                old_value=None,
+                new_value=f"mode={mode}, imported={imported}, updated={updated}",
+                reason="استيراد قاعدة البيانات من JSON",
+                ip_address=get_client_ip(request),
+                metadata_json=json.dumps({
+                    "mode": mode,
+                    "imported": imported,
+                    "updated": updated,
+                    "skipped": skipped,
+                    "contacts_imported": contacts_imported,
+                    "recovery_imported": recovery_imported,
+                    "audit_imported": audit_imported,
+                }),
+            )
+        except Exception:
+            pass
+
+        return {
+            "status": "ok",
+            "mode": mode,
+            "imported": imported,
+            "updated": updated,
+            "skipped": skipped,
+            "contacts_imported": contacts_imported,
+            "recovery_imported": recovery_imported,
+            "audit_imported": audit_imported,
+            "errors": errors[:20],
+            "message": (
+                f"تم الاستيراد: {imported} جديد، {updated} محدّث، "
+                f"{skipped} متجاهل، {contacts_imported} جهة اتصال، "
+                f"{recovery_imported} رمز استعادة، {audit_imported} سجل تدقيق"
+            ),
+        }
+
+    except SQLAlchemyError as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"فشل الاستيراد: {str(e)}")
