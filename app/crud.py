@@ -1,7 +1,8 @@
 # ═══════════════════════════════════════════════════════════════════
 #  crud.py — النسخة الكاملة النهائية
 #  يشمل: حساب الحقول الزمنية (elapsed/remaining/usage_percent)
-#         + log_admin_audit (جديد)
+#         + log_admin_audit
+#         + إصلاح create_subscription (استبعاد الحقول المشتقة)
 # ═══════════════════════════════════════════════════════════════════
 
 from sqlalchemy.orm import Session
@@ -181,9 +182,17 @@ def is_subscription_active(db: Session, current_user_id: str) -> bool:
 
 
 def create_subscription(db: Session, sub: schemas.SubscriptionCreate):
+    """
+    إنشاء اشتراك جديد.
+    يستبعد تلقائياً أي حقل مشتق/غير موجود في جدول subscription_codes
+    (مثل last_used_user_id, elapsed_minutes, remaining_seconds, usage_percent).
+    """
+    # ═══ قائمة أعمدة الجدول الفعلية ═══
+    valid_columns = {c.name for c in models.Subscription.__table__.columns}
+
     data = sub.model_dump()
-    for f in ("elapsed_minutes", "remaining_seconds", "elapsed_seconds", "usage_percent"):
-        data.pop(f, None)
+    data = {k: v for k, v in data.items() if k in valid_columns}
+
     if data.get("code"):
         data["code"] = data["code"].strip().upper()
     if data.get("account_id"):
@@ -192,6 +201,7 @@ def create_subscription(db: Session, sub: schemas.SubscriptionCreate):
         data["plan_label"] = "اشتراك سنوي"
     if not data.get("duration_minutes"):
         data["duration_minutes"] = 525600
+
     db_sub = models.Subscription(**data)
     db.add(db_sub)
     db.commit()
@@ -203,10 +213,17 @@ def update_subscription(db: Session, code: str, sub: schemas.SubscriptionUpdate)
     db_sub = get_subscription(db, code)
     if not db_sub:
         return None
+
+    valid_columns = {c.name for c in models.Subscription.__table__.columns}
+
     data = sub.model_dump(exclude_unset=True)
     data.pop("code", None)
+    # استبعاد أي حقل مشتق/غير موجود في الجدول
+    data = {k: v for k, v in data.items() if k in valid_columns}
+
     if "account_id" in data and data["account_id"]:
         data["account_id"] = data["account_id"].strip().lower()
+
     for key, value in data.items():
         setattr(db_sub, key, value)
     db_sub.updated_at = datetime.utcnow()
