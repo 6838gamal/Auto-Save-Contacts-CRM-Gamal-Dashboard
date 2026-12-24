@@ -3,7 +3,7 @@
 #  متوافقة مع: models.py + crud.py + schemas.py + database.py
 #  تشمل: connect/activate/verify/usage/review/restore
 #         + recover-identity (استعادة الهوية عبر الإيميل/الجوال)
-#         + تحسينات: حساب duration_minutes + تحديث plan_label
+#         + إصلاح connect: تحديث bound_email/bound_phone إجبارياً
 # ═══════════════════════════════════════════════════════════════════
 
 import os
@@ -206,7 +206,7 @@ class RecoverIdentityRequest(BaseModel):
     """طلب استعادة الهوية عبر الإيميل أو الجوال."""
     email: Optional[EmailStr] = None
     phone: Optional[str] = Field(default=None, max_length=40)
-    current_user_id: str  # المعرف الجديد (بعد الفورمات)
+    current_user_id: str
     android_id: Optional[str] = None
     install_uuid: Optional[str] = None
     device_model: Optional[str] = None
@@ -294,6 +294,7 @@ def _find_row_by_identity(db: Session, req: ConnectRequest) -> Optional[str]:
            OR (bound_user_id = :uid AND bound_user_id IS NOT NULL AND bound_user_id != '')
            OR (bound_email = :email AND :email IS NOT NULL AND :email != '')
            OR (bound_phone = :phone AND :phone IS NOT NULL AND :phone != '')
+           OR (account_id = :uid AND account_id IS NOT NULL AND account_id != '')
            OR (code = :active_code AND :active_code IS NOT NULL AND :active_code != '')
         ORDER BY
             CASE WHEN install_uuid = :uuid THEN 0
@@ -301,7 +302,8 @@ def _find_row_by_identity(db: Session, req: ConnectRequest) -> Optional[str]:
                  WHEN bound_user_id = :uid THEN 2
                  WHEN bound_email = :email THEN 3
                  WHEN bound_phone = :phone THEN 4
-                 ELSE 5 END
+                 WHEN account_id = :uid THEN 5
+                 ELSE 6 END
         LIMIT 1
     """), {
         "uuid": req.install_uuid,
@@ -498,6 +500,7 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
     bound_email = (str(req.bound_email).strip().lower() if req.bound_email else None)
     bound_phone = (req.bound_phone.strip() if req.bound_phone else None)
 
+    # ═══ إذا وُجد الصف: تحديث شامل ═══
     if code:
         db.execute(text("""
             UPDATE subscription_codes SET
@@ -517,17 +520,57 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
                 free_contacts_limit = :free_contacts_limit,
                 free_tier_exhausted = :free_tier_exhausted,
                 app_version = :app_version,
-                bound_email = COALESCE(NULLIF(bound_email, ''), :bound_email),
-                bound_phone = COALESCE(NULLIF(bound_phone, ''), :bound_phone),
+                -- ═══ تحديث الإيميل/الهاتف بشكل إجباري (ليس COALESCE) ═══
+                bound_email = CASE
+                    WHEN :bound_email IS NOT NULL THEN :bound_email
+                    ELSE bound_email
+                END,
+                bound_phone = CASE
+                    WHEN :bound_phone IS NOT NULL THEN :bound_phone
+                    ELSE bound_phone
+                END,
+                -- ═══ تحديث verified_at إذا كان الإيميل جديداً ═══
                 bound_email_verified_at = CASE
-                    WHEN bound_email IS NULL AND :bound_email IS NOT NULL
-                    THEN :now_ms ELSE bound_email_verified_at END,
+                    WHEN :bound_email IS NOT NULL AND (bound_email IS NULL OR bound_email = '' OR bound_email <> :bound_email)
+                    THEN :now_ms
+                    ELSE bound_email_verified_at
+                END,
                 bound_phone_verified_at = CASE
-                    WHEN bound_phone IS NULL AND :bound_phone IS NOT NULL
-                    THEN :now_ms ELSE bound_phone_verified_at END,
+                    WHEN :bound_phone IS NOT NULL AND (bound_phone IS NULL OR bound_phone = '' OR bound_phone <> :bound_phone)
+                    THEN :now_ms
+                    ELSE bound_phone_verified_at
+                END,
                 binding_method = CASE
-                    WHEN binding_method IS NULL AND (:bound_email IS NOT NULL OR :bound_phone IS NOT NULL)
-                    THEN 'app_connect' ELSE binding_method END,
+                    WHEN :bound_email IS NOT NULL OR :bound_phone IS NOT NULL
+                    THEN COALESCE(NULLIF(binding_method, ''), 'app_connect')
+                    ELSE binding_method
+                END,
+                binding_updated_at = CASE
+                    WHEN :bound_email IS NOT NULL OR :bound_phone IS NOT NULL
+                    THEN :now_ms
+                    ELSE binding_updated_at
+                END,
+                binding_updated_by = CASE
+                    WHEN :bound_email IS NOT NULL OR :bound_phone IS NOT NULL
+                    THEN :user_id
+                    ELSE binding_updated_by
+                END,
+                -- ═══ تحديث account_type إذا كان pending ═══
+                account_type = CASE
+                    WHEN :bound_email IS NOT NULL AND (account_type IS NULL OR account_type IN ('', 'pending'))
+                    THEN 'email'
+                    WHEN :bound_phone IS NOT NULL AND (account_type IS NULL OR account_type IN ('', 'pending'))
+                    THEN 'phone'
+                    ELSE account_type
+                END,
+                -- ═══ تحديث account_id إذا كان فارغاً ═══
+                account_id = CASE
+                    WHEN (account_id IS NULL OR account_id = '') AND :bound_email IS NOT NULL
+                    THEN :bound_email
+                    WHEN (account_id IS NULL OR account_id = '') AND :bound_phone IS NOT NULL
+                    THEN :bound_phone
+                    ELSE account_id
+                END,
                 activated_at = COALESCE(activated_at, :req_started, :now_ms),
                 subscription_started_at = COALESCE(subscription_started_at, :req_started, :now_ms),
                 subscription_expires_at = COALESCE(subscription_expires_at, :req_expires),
@@ -548,13 +591,20 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
             "now_ms": now_ms,
         })
     else:
+        # ═══ إنشاء صف جديد DEV-... ═══
         code = f"DEV-{_uuid.uuid4().hex[:12].upper()}"
-        # ═══ تحسين: حساب المدة الفعلية من الطلب ═══
-        computed_duration = 43200  # افتراضي: شهر
+        computed_duration = 43200
         if req.subscription_started_at and req.subscription_expires_at:
             diff_ms = int(req.subscription_expires_at) - int(req.subscription_started_at)
             if diff_ms > 0:
                 computed_duration = max(1, diff_ms // 60000)
+
+        # ═══ إذا كان الإيميل/الهاتف موجوداً، اجعل account_type و account_id صحيحين ═══
+        initial_account_type = req.account_type or (
+            "email" if bound_email else ("phone" if bound_phone else "pending")
+        )
+        initial_account_id = req.account_id or bound_email or bound_phone or None
+
         db.execute(text("""
             INSERT INTO subscription_codes (
                 code, plan_label, is_subscribed, is_active, is_trial, is_lifetime,
@@ -568,9 +618,11 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
                 free_contacts_used, free_contacts_limit, free_tier_exhausted,
                 app_version, first_seen, last_seen,
                 account_status, restore_count,
+                account_id, account_type,
                 bound_email, bound_phone,
                 bound_email_verified_at, bound_phone_verified_at,
-                binding_method, identity_version, last_seen_epoch_ms,
+                binding_method, binding_updated_at, binding_updated_by,
+                identity_version, last_seen_epoch_ms,
                 subscription_started_at, subscription_expires_at, remaining_minutes
             ) VALUES (
                 :code, 'FREE', TRUE, FALSE, FALSE, FALSE,
@@ -584,18 +636,25 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
                 :free_contacts_used, :free_contacts_limit, :free_tier_exhausted,
                 :app_version, NOW(), NOW(),
                 'active', 0,
+                :initial_account_id, :initial_account_type,
                 :bound_email, :bound_phone,
                 CASE WHEN :bound_email IS NOT NULL THEN :now_ms ELSE NULL END,
                 CASE WHEN :bound_phone IS NOT NULL THEN :now_ms ELSE NULL END,
                 CASE WHEN (:bound_email IS NOT NULL OR :bound_phone IS NOT NULL)
                      THEN 'app_connect' ELSE NULL END,
+                CASE WHEN (:bound_email IS NOT NULL OR :bound_phone IS NOT NULL)
+                     THEN :now_ms ELSE NULL END,
+                CASE WHEN (:bound_email IS NOT NULL OR :bound_phone IS NOT NULL)
+                     THEN :user_id ELSE NULL END,
                 1, :now_ms,
                 :req_started, :req_expires, :req_remaining
             )
         """), {
-            **req.model_dump(exclude={"bound_email", "bound_phone"}),
+            **req.model_dump(exclude={"bound_email", "bound_phone", "account_id", "account_type"}),
             "code": code,
-            "computed_duration": computed_duration,  # ⬅️ تحسين
+            "computed_duration": computed_duration,
+            "initial_account_id": initial_account_id,
+            "initial_account_type": initial_account_type,
             "bound_email": bound_email,
             "bound_phone": bound_phone,
             "req_started": req.subscription_started_at or now_ms,
@@ -614,6 +673,11 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
         used_ip=req.public_ip,
         device_model=req.device_model,
         network_type=req.network_type,
+        metadata={
+            "bound_email": bound_email,
+            "bound_phone": bound_phone,
+            "is_new_code": code.startswith("DEV-"),
+        },
     )
 
     return _build_subscription_response(
@@ -775,8 +839,8 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
         "code": code_clean,
         "now_ms": now_ms,
         "expires_ms": expires_ms,
-        "duration_minutes": duration_minutes,   # ⬅️ تحسين
-        "plan_label": plan_label,               # ⬅️ تحسين
+        "duration_minutes": duration_minutes,
+        "plan_label": plan_label,
         "account_id": (req.account_id.strip().lower() if req.account_id else None),
         "account_type": req.account_type,
         "recovery_hash": recovery_hash,
