@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from typing import List, Optional
+import asyncio
 import secrets
 import string
 import io
@@ -33,7 +34,15 @@ async def lifespan(app: FastAPI):
     ok = init_db(max_retries=3, delay=2)
     if not ok:
         print("⚠️ التطبيق يعمل لكن قاعدة البيانات غير متاحة. راجع /health لمعرفة الحالة.")
-    yield
+    try:
+        yield
+    except asyncio.CancelledError:
+        # إغلاق طبيعي من المنصة (Render / Uvicorn) — ليس خطأً
+        print("ℹ️ تم إغلاق التطبيق (إشارة إغلاق طبيعية من المنصة).")
+        raise
+    except Exception as e:
+        print(f"⚠️ خطأ أثناء الإغلاق: {e}")
+        raise
 
 
 app = FastAPI(title="لوحة إدارة أكواد الاشتراك", lifespan=lifespan)
@@ -152,8 +161,9 @@ def list_subscriptions(skip: int = 0, limit: int = 1000, db: Session = Depends(g
 
 @app.get("/api/subscriptions/check-code/{code}")
 def check_code_exists(code: str, db: Session = Depends(get_db)):
-    exists = crud.get_subscription(db, code) is not None
-    return {"code": code.strip().upper(), "exists": exists}
+    norm = code.strip().upper()
+    exists = crud.get_subscription(db, norm) is not None
+    return {"code": norm, "exists": exists}
 
 
 @app.get("/api/subscriptions/by-user/{user_id}", response_model=schemas.SubscriptionResponse)
