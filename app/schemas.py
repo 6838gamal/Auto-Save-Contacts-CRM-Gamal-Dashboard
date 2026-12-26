@@ -5,7 +5,7 @@
 
 from pydantic import BaseModel, Field, ConfigDict, EmailStr, field_validator
 from datetime import datetime
-from typing import Optional, List, Literal
+from typing import Optional, List, Literal, Any, Dict
 
 
 # ═══════════════════════════════════════════════════════════
@@ -80,7 +80,7 @@ class SubscriptionBase(BaseModel):
     identity_version: int = 1
     last_seen_epoch_ms: Optional[int] = None
 
-    # ═══ جديد: الحقول الزمنية المشتقة ═══
+    # ═══ الحقول الزمنية المشتقة ═══
     elapsed_minutes: Optional[int] = None
     remaining_seconds: Optional[int] = None
     elapsed_seconds: Optional[int] = None
@@ -395,3 +395,55 @@ class ExportRequest(BaseModel):
     scope: str = Field(default="all", pattern="^(one|many|all)$")
     account_id: Optional[str] = None
     codes: Optional[List[str]] = None
+
+
+# ═══════════════════════════════════════════════════════════
+#  معاينة واستيراد قاعدة البيانات
+# ═══════════════════════════════════════════════════════════
+class DatabasePreviewPayload(BaseModel):
+    items: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class DatabasePreviewItem(BaseModel):
+    code: Optional[str] = None
+    account_id: Optional[str] = None
+    user_fullname: Optional[str] = None
+    account_status: Optional[str] = None
+    expires_at: Optional[int] = None
+    is_lifetime: Optional[bool] = None
+    status: Literal["new", "dup", "same", "conflict"]
+    reason: Optional[str] = None
+
+
+class DatabasePreviewCounts(BaseModel):
+    new: int = 0
+    dup: int = 0
+    same: int = 0
+    conflict: int = 0
+
+
+class DatabasePreviewResponse(BaseModel):
+    total: int
+    counts: DatabasePreviewCounts
+    preview: List[DatabasePreviewItem] = Field(default_factory=list)
+    has_conflicts: bool = False
+
+
+class DatabaseImportPayload(BaseModel):
+    mode: Literal["merge", "skip_existing"] = "merge"
+    skip_same: bool = True
+    items: List[Dict[str, Any]] = Field(default_factory=list)
+    contacts: List[Dict[str, Any]] = Field(default_factory=list)
+    recovery_codes: List[Dict[str, Any]] = Field(default_factory=list)
+    admin_audit_logs: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class DatabaseImportResponse(BaseModel):
+    ok: bool
+    message: str
+    added: int = 0
+    updated: int = 0
+    skipped: int = 0
+    failed: int = 0
+    contacts_added: int = 0
+    admin_id: Optional[str] = None
