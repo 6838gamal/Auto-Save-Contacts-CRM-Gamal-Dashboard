@@ -258,7 +258,7 @@
                     <div class="form-group full-width">
                         <label>🆔 المعرّف <span style="color:#d32f2f;">*</span></label>
                         <input type="text" id="account_id" placeholder="مثال: USR-46CE6F2F04" maxlength="190" required>
-                        <small style="color:#666; font-size:12px;">معرّف الحساب/المستخدم — إلزامي</small>
+                        <small style="color:#666; font-size:12px;">معرّف الحساب/المستخدم — إلزامي ولا يتكرر</small>
                     </div>
 
                     <div class="form-group full-width">
@@ -494,7 +494,6 @@
         let currentAuditCode = null;
         let currentOtpId = null;
 
-        // التصدير/الاستيراد
         let pendingExport = null;
         let pendingDbExportData = null;
         let pendingImportItems = null;
@@ -519,7 +518,6 @@
                 }
             });
 
-            // إغلاق قائمة الخيارات المتقدمة عند النقر خارجها
             document.addEventListener("click", (e) => {
                 if (!e.target.closest(".adv-menu")) {
                     document.querySelectorAll(".adv-dropdown.open").forEach(d => d.classList.remove("open"));
@@ -592,6 +590,24 @@
                 const data = await res.json();
                 return !data.exists;
             } catch { return true; }
+        }
+
+        // ✅ جديد: فحص تفرد المعرّف
+        async function isAccountIdAvailable(accountId, excludeCode = null) {
+            const a = (accountId || "").trim();
+            if (!a) return true;
+            try {
+                let url = `${API}/check-account-id/${encodeURIComponent(a)}`;
+                if (excludeCode) {
+                    url += `?exclude_code=${encodeURIComponent(excludeCode)}`;
+                }
+                const res = await fetch(url, { headers: ADMIN_HEADERS });
+                if (!res.ok) return true;
+                const data = await res.json();
+                return !data.exists;
+            } catch {
+                return true;
+            }
         }
 
         function fmtEpoch(ms) {
@@ -2169,6 +2185,15 @@
                 return;
             }
 
+            // ✅ التحقق من تفرد المعرّف
+            const excludeCodeForCheck = isEdit ? originalCode.toUpperCase() : null;
+            const accountAvailable = await isAccountIdAvailable(accountId, excludeCodeForCheck);
+            if (!accountAvailable) {
+                alert(`❌ المعرّف "${accountId}" مرتبط بكود اشتراك آخر. لا يمكن استخدامه مرتين.`);
+                document.getElementById("account_id").focus();
+                return;
+            }
+
             const planKey = document.getElementById("plan_select").value;
             const plan = PLANS[planKey];
 
@@ -2195,16 +2220,35 @@
             };
 
             const codeChanged = isEdit && codeValue !== originalCode.toUpperCase();
+
+            // ═══════════════════════════════════════════════════════════════
+            //  إذا تغيّر الكود: تبديل ذرّي (نقل كل البيانات + حذف القديم)
+            // ═══════════════════════════════════════════════════════════════
             if (codeChanged) {
-                if (!confirm(`سيتم حذف الكود القديم (${originalCode}) وإنشاء الكود الجديد (${codeValue}). متابعة؟`)) {
+                if (!confirm(
+                    `⚠️ سيتم تبديل الكود:\n` +
+                    `  القديم: ${originalCode}\n` +
+                    `  الجديد: ${codeValue}\n\n` +
+                    `سيتم نقل جميع البيانات (بما فيها رقم الموبايل والربط) إلى الكود الجديد،\n` +
+                    `وحذف الكود القديم نهائياً. لا يمكن التراجع.\n\n` +
+                    `هل أنت متأكد؟`
+                )) {
                     return;
                 }
-                const delRes = await safeFetch(`${API}/${encodeURIComponent(originalCode)}`, { method: "DELETE" });
-                if (!delRes) return;
+
+                const renameRes = await safeFetch(
+                    `${API}/${encodeURIComponent(originalCode)}/rename`,
+                    {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ new_code: codeValue }),
+                    }
+                );
+                if (!renameRes) return;
             }
 
-            const method = (isEdit && !codeChanged) ? "PUT" : "POST";
-            const url = method === "PUT" ? `${API}/${encodeURIComponent(originalCode)}` : API;
+            const method = "PUT";
+            const url = `${API}/${encodeURIComponent(codeValue)}`;
 
             const result = await safeFetch(url, {
                 method,
