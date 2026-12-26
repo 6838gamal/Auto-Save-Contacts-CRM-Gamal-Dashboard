@@ -6,7 +6,6 @@
     <title>لوحة إدارة أكواد الاشتراك</title>
     <link rel="stylesheet" href="/static/style.css">
     <style>
-        /* أنماط محلية بسيطة فقط — كل الأنماط الجديدة في /static/style.css */
         .binding-badge { font-size: 0.78em; padding: 2px 6px; border-radius: 8px; display: inline-block; margin: 1px; }
         .binding-badge.email { background: #e3f2fd; color: #1565c0; }
         .binding-badge.phone { background: #e8f5e9; color: #2e7d32; }
@@ -130,13 +129,6 @@
                 </div>
             </div>
             <div class="stat-card teal">
-                <div class="stat-icon">📧</div>
-                <div class="stat-data">
-                    <span class="stat-value" id="stat-bound-email">0</span>
-                    <span class="stat-label">بريد مربوط</span>
-                </div>
-            </div>
-            <div class="stat-card teal">
                 <div class="stat-icon">📱</div>
                 <div class="stat-data">
                     <span class="stat-value" id="stat-bound-phone">0</span>
@@ -159,7 +151,6 @@
             </div>
         </section>
 
-        <!-- بطاقات الباقات -->
         <section class="plan-stats-grid" id="plan-stats-grid"></section>
 
         <button class="btn-add-main" onclick="openModal()">
@@ -172,7 +163,7 @@
                 <span class="icon-gear">⚙️</span>
             </div>
             <div class="search-bar">
-                <input type="text" id="table-search" placeholder="ابحث بالكود أو الحساب أو الاسم أو الجهاز أو IP أو الإيميل/الرقم..." oninput="filterTable(this.value)">
+                <input type="text" id="table-search" placeholder="ابحث بالكود أو الحساب أو الاسم أو الجهاز أو IP أو رقم الموبايل..." oninput="filterTable(this.value)">
                 <button class="search-btn" type="button">🔍</button>
             </div>
             <div class="filter-pills">
@@ -181,10 +172,9 @@
                 <button class="pill" data-filter="expired" onclick="setFilter('expired', this)">⏰ منتهية</button>
                 <button class="pill" data-filter="suspended" onclick="setFilter('suspended', this)">⏸️ موقوفة</button>
                 <button class="pill" data-filter="unused" onclick="setFilter('unused', this)">➖ غير مستخدمة</button>
-                <button class="pill" data-filter="bound" onclick="setFilter('bound', this)">🔗 مربوطة بحساب</button>
+                <button class="pill" data-filter="bound" onclick="setFilter('bound', this)">📱 موبايل مربوط</button>
             </div>
 
-            <!-- فلاتر الباقات -->
             <div class="plan-filters">
                 <div class="plan-filters-title">
                     <span>📦 تصفية حسب الباقة</span>
@@ -203,7 +193,6 @@
                 </div>
             </div>
 
-            <!-- أزرار قاعدة البيانات JSON -->
             <div class="db-json-row">
                 <button class="btn-db-export" onclick="exportDatabaseJSON()" title="تصدير قاعدة البيانات كاملة بصيغة JSON">
                     🗄️ تصدير قاعدة البيانات (JSON) ⬇️
@@ -223,7 +212,6 @@
                         <th style="width: 40px;"><input type="checkbox" id="select-all" onchange="toggleSelectAll(this.checked)"></th>
                         <th>كود الاشتراك</th>
                         <th>الحساب</th>
-                        <th>الربط</th>
                         <th>اسم المستخدم</th>
                         <th>نوع الجهاز</th>
                         <th>الفترة المنقضية</th>
@@ -258,7 +246,7 @@
 
                 <div class="modal-grid">
                     <div class="form-group full-width">
-                        <label>كود الاشتراك (توليد تلقائي)</label>
+                        <label>كود الاشتراك (توليد تلقائي) <span style="color:#d32f2f;">*</span></label>
                         <div class="input-with-btn">
                             <input type="text" id="code" readonly placeholder="سيتم التوليد">
                             <button type="button" onclick="setGeneratedCode()" title="توليد">🎲</button>
@@ -319,27 +307,20 @@
                         </select>
                     </div>
 
-                    <div class="form-group">
-                        <label>نوع الحساب</label>
-                        <select id="account_type">
-                            <option value="pending">⏳ غير محدد</option>
-                            <option value="email">📧 إيميل</option>
-                            <option value="phone">📱 هاتف</option>
-                        </select>
+                    <div class="form-group full-width">
+                        <label>🆔 المعرّف <span style="color:#d32f2f;">*</span></label>
+                        <input type="text" id="account_id" placeholder="مثال: USR-46CE6F2F04" maxlength="190" required>
+                        <small style="color:#666; font-size:12px;">معرّف الحساب/المستخدم — إلزامي</small>
                     </div>
 
                     <div class="form-group full-width">
-                        <label>الحساب (إيميل / هاتف)</label>
-                        <input type="text" id="account_id" placeholder="مثال: user@mail.com أو 9677XXXXXXXX" maxlength="190">
-                    </div>
-
-                    <div class="form-group">
-                        <label>📧 البريد الإلكتروني (اختياري)</label>
-                        <input type="email" id="bound_email_input" placeholder="user@example.com" maxlength="190">
-                    </div>
-                    <div class="form-group">
-                        <label>📱 رقم الهاتف (اختياري)</label>
-                        <input type="tel" id="bound_phone_input" placeholder="+9677XXXXXXXX" maxlength="40">
+                        <label>📱 رقم الموبايل <span style="color:#d32f2f;">*</span></label>
+                        <input type="tel" id="bound_phone_input"
+                               placeholder="+9677XXXXXXXX"
+                               maxlength="40"
+                               required
+                               pattern="^\+?[0-9 \-]{6,40}$">
+                        <small style="color:#666; font-size:12px;">رقم الموبايل المرتبط بالحساب — إلزامي</small>
                     </div>
 
                     <div class="form-group full-width">
@@ -482,6 +463,46 @@
         </div>
     </div>
 
+    <!-- نافذة مراجعة التصدير -->
+    <div class="overlay-modal hidden" id="export-review-overlay"
+         onclick="if(event.target===this)closeExportReview()">
+        <div class="overlay-card review-modal" onclick="event.stopPropagation()">
+            <h3>📦 مراجعة ما سيتم تصديره</h3>
+            <div id="export-review-summary" class="review-summary"></div>
+            <div id="export-review-body"></div>
+            <div class="overlay-actions">
+                <button class="cancel" onclick="closeExportReview()">إلغاء ✖</button>
+                <button class="save" id="btn-confirm-export" onclick="confirmExport()">⬇️ تأكيد التصدير</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- نافذة معاينة الاستيراد -->
+    <div class="overlay-modal hidden" id="import-review-overlay"
+         onclick="if(event.target===this)closeImportReview()">
+        <div class="overlay-card review-modal" onclick="event.stopPropagation()">
+            <h3>📥 مراجعة ملف الاستيراد</h3>
+            <div id="import-review-summary" class="review-summary"></div>
+            <div class="review-warning">
+                ⚠️ لن يُحذف أي حساب موجود. السجلات الجديدة تُضاف، والمكررة تُحدَّث فقط عند اختيار ذلك.
+            </div>
+            <div class="review-section-title">⚙️ خيارات الاستيراد</div>
+            <label class="review-option">
+                <input type="checkbox" id="imp-opt-update-dup" checked>
+                تحديث السجلات المكررة (نفس الكود) ببيانات الملف
+            </label>
+            <label class="review-option">
+                <input type="checkbox" id="imp-opt-skip-same" checked>
+                تجاهل السجلات المطابقة تماماً (لا تغيير)
+            </label>
+            <div id="import-review-body"></div>
+            <div class="overlay-actions">
+                <button class="cancel" onclick="closeImportReview()">إلغاء ✖</button>
+                <button class="save" id="btn-confirm-import" onclick="confirmImport()">✅ تنفيذ الاستيراد</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // ═══════════════════════════════════════════════════════════
         //  ثوابت
@@ -525,6 +546,12 @@
         let currentAuditCode = null;
         let currentOtpId = null;
 
+        // التصدير/الاستيراد
+        let pendingExport = null;
+        let pendingDbExportData = null;
+        let pendingImportItems = null;
+        let pendingImportRaw = null;
+
         document.addEventListener("DOMContentLoaded", () => {
             bindUserPicker();
             document.getElementById("start_date").value = new Date().toISOString().slice(0, 10);
@@ -537,7 +564,10 @@
             renderPlanFilters();
             renderPlanStats();
             document.addEventListener("keydown", (e) => {
-                if (e.key === "Escape") { closeModal(); closeDetails(); closeBinding(); closeRecovery(); closeAudit(); }
+                if (e.key === "Escape") {
+                    closeModal(); closeDetails(); closeBinding(); closeRecovery(); closeAudit();
+                    closeExportReview(); closeImportReview();
+                }
             });
         });
 
@@ -579,6 +609,17 @@
                 alert(`❌ فشل الاتصال بالخادم: ${err.message}`);
                 return null;
             }
+        }
+
+        async function isCodeAvailable(code) {
+            const c = (code || "").trim().toUpperCase();
+            if (!c) return false;
+            try {
+                const res = await fetch(`${API}/check-code/${encodeURIComponent(c)}`, { headers: ADMIN_HEADERS });
+                if (!res.ok) return true;
+                const data = await res.json();
+                return !data.exists;
+            } catch { return true; }
         }
 
         function fmtEpoch(ms) {
@@ -788,9 +829,6 @@
             return String(months);
         }
 
-        // ═══════════════════════════════════════════════════════════
-        //  تبديل الكود عند تغيير فترة الاشتراك
-        // ═══════════════════════════════════════════════════════════
         function showCodeRegenerateButton() {
             const originalCode = document.getElementById("sub-code-hidden").value;
             const btn = document.getElementById("btn-regenerate-code");
@@ -840,12 +878,10 @@
             document.getElementById("sub-code-hidden").value = "";
             document.getElementById("is_active").value = "true";
             document.getElementById("account_status").value = "active";
-            document.getElementById("account_type").value = "pending";
             document.getElementById("account_id").value = "";
+            document.getElementById("bound_phone_input").value = "";
             document.getElementById("plan_select").value = "12";
             document.getElementById("start_date").value = new Date().toISOString().slice(0, 10);
-            document.getElementById("bound_email_input").value = "";
-            document.getElementById("bound_phone_input").value = "";
             recalcExpiry();
             document.getElementById("modal-title").textContent = "إضافة كود جديد";
             document.getElementById("code-change-notice").classList.add("hidden");
@@ -876,13 +912,10 @@
                     <span class="details-value ${mono ? 'mono' : ''}">${value ?? '—'}</span>
                 </div>`;
 
-            const accType = s.account_type === 'email' ? '📧 إيميل'
-                          : s.account_type === 'phone' ? '📱 هاتف'
+            const accType = s.account_type === 'phone' ? '📱 هاتف'
+                          : s.account_type === 'email' ? '📧 إيميل'
                           : '⏳ غير محدد';
 
-            const emailVerified = s.bound_email
-                ? (s.bound_email_verified_at ? '✅ موثّق' : '⏳ غير موثّق')
-                : '—';
             const phoneVerified = s.bound_phone
                 ? (s.bound_phone_verified_at ? '✅ موثّق' : '⏳ غير موثّق')
                 : '—';
@@ -896,20 +929,16 @@
                 ['🆔 الهوية', [
                     ['الكود', s.code, true],
                     ['الخطة', s.plan_label],
-                    ['الحساب', s.account_id],
+                    ['المعرّف', s.account_id],
                     ['نوع الحساب', accType],
                     ['الاسم الرباعي', s.user_fullname],
                     ['المعرف الحالي', s.current_user_id, true],
                     ['المعرف الأصلي', s.bound_user_id, true],
                 ]],
-                ['🔗 الربط بالحساب', [
-                    ['البريد الإلكتروني', s.bound_email],
-                    ['حالة توثيق البريد', emailVerified],
-                    ['رقم الهاتف', s.bound_phone],
-                    ['حالة توثيق الرقم', phoneVerified],
-                    ['طريقة الربط', s.binding_method || '—'],
-                    ['آخر تحديث للربط', fmtEpoch(s.binding_updated_at)],
-                    ['بواسطة', s.binding_updated_by || '—'],
+                ['📱 رقم الموبايل', [
+                    ['رقم الموبايل', s.bound_phone || '—'],
+                    ['حالة التوثيق', phoneVerified],
+                    ['آخر تحديث', fmtEpoch(s.binding_updated_at)],
                 ]],
                 ['🔑 الاستعادة', [
                     ['recovery_secret_hash', s.recovery_secret_hash ? s.recovery_secret_hash.slice(0, 16) + '…' : '—'],
@@ -1038,10 +1067,8 @@
             document.getElementById("bound_ip").value = userIp(u) || "";
             document.getElementById("user_fullname").value = u.user_fullname || "";
             document.getElementById("account_id").value = u.account_id || "";
-            document.getElementById("account_type").value = u.account_type || "pending";
-            document.getElementById("account_status").value = u.account_status || "active";
-            document.getElementById("bound_email_input").value = u.bound_email || "";
             document.getElementById("bound_phone_input").value = u.bound_phone || "";
+            document.getElementById("account_status").value = u.account_status || "active";
             document.getElementById("detail-id").textContent = userId(u) || "-";
             document.getElementById("detail-model").textContent = u.device_model || "-";
             document.getElementById("detail-ip").textContent = userIp(u) || "-";
@@ -1058,8 +1085,6 @@
             document.getElementById("current_user_id_hidden").value = "";
             document.getElementById("user-search").value = "";
             document.getElementById("bound_ip").value = "";
-            document.getElementById("bound_email_input").value = "";
-            document.getElementById("bound_phone_input").value = "";
             document.getElementById("user-selected-hint").textContent = "";
             document.getElementById("user-dropdown").classList.add("hidden");
             document.getElementById("user-details-card").classList.add("hidden");
@@ -1079,18 +1104,108 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  التصدير
+        //  التصدير — مع مراجعة
         // ═══════════════════════════════════════════════════════════
         function exportAll(format) {
             if (!allSubs.length) return alert("لا توجد بيانات");
-            window.location.href = `${EXPORT_API}/subscriptions?format=${format}`;
+            pendingExport = { type: "all", format };
+            renderExportReview(allSubs, `تصدير جميع الأكواد (${format.toUpperCase()})`);
         }
+
         function openExportPicker() {
             const selected = Array.from(document.querySelectorAll(".row-select:checked")).map(cb => cb.value);
             if (!selected.length) return alert("لم تحدد أي سجل.");
-            const format = prompt("اختر الصيغة (csv أو xlsx):", "csv");
-            if (!format) return;
-            window.location.href = `${EXPORT_API}/subscriptions?format=${format.toLowerCase()}&codes=${encodeURIComponent(selected.join(","))}`;
+            const format = (prompt("اختر الصيغة (csv أو xlsx):", "csv") || "csv").toLowerCase();
+            if (!["csv", "xlsx"].includes(format)) return alert("صيغة غير مدعومة");
+            const subset = allSubs.filter(s => selected.includes(s.code));
+            pendingExport = { type: "selected", format, codes: selected };
+            renderExportReview(subset, `تصدير ${selected.length} سجل محدد (${format.toUpperCase()})`);
+        }
+
+        function renderExportReview(list, title) {
+            const summary = document.getElementById("export-review-summary");
+            const body = document.getElementById("export-review-body");
+            document.getElementById("export-review-overlay").querySelector("h3").textContent = "📦 مراجعة: " + title;
+
+            const active = list.filter(s => s.is_active && s.account_status === "active").length;
+            const expired = list.filter(s => s.account_status === "expired").length;
+            const boundPhone = list.filter(s => s.bound_phone).length;
+
+            summary.innerHTML = `
+                <div class="review-stat"><span class="num">${list.length}</span><span class="lbl">إجمالي</span></div>
+                <div class="review-stat ok"><span class="num">${active}</span><span class="lbl">نشطة</span></div>
+                <div class="review-stat err"><span class="num">${expired}</span><span class="lbl">منتهية</span></div>
+                <div class="review-stat"><span class="num">${boundPhone}</span><span class="lbl">هاتف مربوط</span></div>
+            `;
+
+            const preview = list.slice(0, 200);
+            body.innerHTML = `
+                <div class="review-section-title">👁️ معاينة السجلات (${preview.length}${list.length > 200 ? " من " + list.length : ""})</div>
+                <div class="review-table-wrap">
+                    <table class="review-table">
+                        <thead><tr>
+                            <th>الكود</th><th>المعرّف</th><th>الاسم</th><th>الحالة</th>
+                            <th>الموبايل</th><th>ينتهي</th>
+                        </tr></thead>
+                        <tbody>
+                        ${preview.map(s => `<tr>
+                            <td style="font-family:monospace;font-weight:800;">${s.code}</td>
+                            <td>${s.account_id || "—"}</td>
+                            <td>${s.user_fullname || "—"}</td>
+                            <td>${s.account_status || "—"}</td>
+                            <td>${s.bound_phone || "—"}</td>
+                            <td>${s.is_lifetime ? "∞" : fmtEpoch(s.expires_at)}</td>
+                        </tr>`).join("")}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+            document.getElementById("export-review-overlay").classList.remove("hidden");
+        }
+
+        function closeExportReview() {
+            document.getElementById("export-review-overlay").classList.add("hidden");
+            pendingExport = null;
+        }
+
+        async function confirmExport() {
+            if (!pendingExport) return;
+            const { type, format, codes } = pendingExport;
+
+            if (type === "db-json") {
+                const data = pendingDbExportData;
+                closeExportReview();
+                downloadJSON(data);
+                return;
+            }
+
+            closeExportReview();
+            if (type === "selected") {
+                window.location.href = `${EXPORT_API}/subscriptions?format=${format}&codes=${encodeURIComponent(codes.join(","))}`;
+                return;
+            }
+            window.location.href = `${EXPORT_API}/subscriptions?format=${format}`;
+        }
+
+        function downloadJSON(data) {
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+            a.href = url;
+            a.download = `subscriptions_db_${stamp}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+
+            const count = Array.isArray(data.subscriptions) ? data.subscriptions.length : "?";
+            const status = document.getElementById("db-json-status");
+            status.textContent = `✅ تم التصدير بنجاح (${count} سجل)`;
+            status.className = "db-json-status ok";
+            showCopyToast("✅ تم تصدير قاعدة البيانات");
+            pendingDbExportData = null;
+            pendingExport = null;
         }
 
         function exportContactOne() {
@@ -1125,7 +1240,7 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  تصدير / استيراد قاعدة البيانات JSON
+        //  تصدير قاعدة البيانات JSON — مع مراجعة
         // ═══════════════════════════════════════════════════════════
         async function exportDatabaseJSON() {
             const status = document.getElementById("db-json-status");
@@ -1144,29 +1259,10 @@
                     if (!subsRes.ok) throw new Error(`فشل جلب الاشتراكات (HTTP ${subsRes.status})`);
                     const subs = await subsRes.json();
                     const stats = statsRes && statsRes.ok ? await statsRes.json() : {};
-                    data = {
-                        exported_at: new Date().toISOString(),
-                        version: 1,
-                        stats,
-                        subscriptions: subs,
-                    };
+                    data = { exported_at: new Date().toISOString(), version: 1, stats, subscriptions: subs };
                 }
-
-                const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-                a.href = url;
-                a.download = `subscriptions_db_${stamp}.json`;
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                URL.revokeObjectURL(url);
-
-                const count = Array.isArray(data.subscriptions) ? data.subscriptions.length : "?";
-                status.textContent = `✅ تم التصدير بنجاح (${count} سجل)`;
-                status.className = "db-json-status ok";
-                showCopyToast("✅ تم تصدير قاعدة البيانات");
+                pendingDbExportData = data;
+                renderDbExportReview(data);
             } catch (err) {
                 status.textContent = `❌ فشل التصدير: ${err.message}`;
                 status.className = "db-json-status err";
@@ -1174,6 +1270,50 @@
             }
         }
 
+        function renderDbExportReview(data) {
+            const subs = Array.isArray(data.subscriptions) ? data.subscriptions : [];
+            const summary = document.getElementById("export-review-summary");
+            const body = document.getElementById("export-review-body");
+            document.getElementById("export-review-overlay").querySelector("h3").textContent =
+                "🗄️ مراجعة قاعدة البيانات (JSON)";
+
+            const bound = subs.filter(s => s.bound_phone).length;
+            const lifetime = subs.filter(s => s.is_lifetime).length;
+
+            summary.innerHTML = `
+                <div class="review-stat"><span class="num">${subs.length}</span><span class="lbl">اشتراكات</span></div>
+                <div class="review-stat ok"><span class="num">${bound}</span><span class="lbl">موبايل مربوط</span></div>
+                <div class="review-stat"><span class="num">${lifetime}</span><span class="lbl">مدى الحياة</span></div>
+                <div class="review-stat"><span class="num">${(data.contacts || []).length}</span><span class="lbl">جهات اتصال</span></div>
+                <div class="review-stat"><span class="num">${(data.recovery_codes || []).length}</span><span class="lbl">رموز استعادة</span></div>
+            `;
+
+            const preview = subs.slice(0, 200);
+            body.innerHTML = `
+                <div class="review-section-title">👁️ معاينة (${preview.length}${subs.length > 200 ? " من " + subs.length : ""})</div>
+                <div class="review-table-wrap">
+                    <table class="review-table">
+                        <thead><tr><th>الكود</th><th>المعرّف</th><th>الموبايل</th><th>الحالة</th><th>ينتهي</th></tr></thead>
+                        <tbody>
+                        ${preview.map(s => `<tr>
+                            <td style="font-family:monospace;font-weight:800;">${s.code}</td>
+                            <td>${s.account_id || "—"}</td>
+                            <td>${s.bound_phone || "—"}</td>
+                            <td>${s.account_status || "—"}</td>
+                            <td>${s.is_lifetime ? "∞" : fmtEpoch(s.expires_at)}</td>
+                        </tr>`).join("")}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+
+            pendingExport = { type: "db-json" };
+            document.getElementById("export-review-overlay").classList.remove("hidden");
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        //  استيراد قاعدة البيانات — معاينة + تصنيف
+        // ═══════════════════════════════════════════════════════════
         function triggerImportJSON() {
             document.getElementById("db-json-file").value = "";
             document.getElementById("db-json-file").click();
@@ -1200,27 +1340,135 @@
 
                 if (!items.length) throw new Error("الملف لا يحتوي على أي سجلات");
 
-                const mode = confirm(
-                    `عدد السجلات في الملف: ${items.length}\n\n` +
-                    `اضغط "موافق" للدمج (تحديث الموجود وإضافة الجديد).\n` +
-                    `اضغط "إلغاء" للاستبدال الكامل (حذف كل الحالي ثم استيراد).`
-                ) ? "merge" : "replace";
+                status.textContent = "🔎 جارٍ تحليل الملف على الخادم...";
+                let classification = null;
+                try {
+                    const prevRes = await fetch(`${ADMIN_API}/database/preview`, {
+                        method: "POST",
+                        headers: { ...ADMIN_HEADERS, "Content-Type": "application/json" },
+                        body: JSON.stringify({ items }),
+                    });
+                    if (prevRes.ok) classification = await prevRes.json();
+                } catch {}
 
-                if (mode === "replace") {
-                    if (!confirm("⚠️ سيتم حذف جميع الأكواد الحالية نهائياً. هل أنت متأكد؟")) {
-                        status.textContent = "تم الإلغاء";
-                        status.className = "db-json-status";
-                        return;
-                    }
-                }
+                pendingImportItems = items;
+                pendingImportRaw = parsed;
+                renderImportReview(parsed, items, classification);
+                status.textContent = "📄 تم التحميل — بانتظار المراجعة";
+                status.className = "db-json-status";
+            } catch (err) {
+                status.textContent = `❌ ${err.message}`;
+                status.className = "db-json-status err";
+                alert(`❌ فشل قراءة ملف الاستيراد: ${err.message}`);
+            }
+        }
 
-                status.textContent = `⏳ جارٍ الاستيراد (${mode === "merge" ? "دمج" : "استبدال"})...`;
+        function renderImportReview(parsed, items, serverClassification = null) {
+            const summary = document.getElementById("import-review-summary");
+            const body = document.getElementById("import-review-body");
+            document.getElementById("import-review-overlay").classList.remove("hidden");
 
-                let res = await fetch(`${ADMIN_API}/database/import`, {
+            let rows;
+            if (serverClassification && Array.isArray(serverClassification.preview)) {
+                const previewByCode = new Map();
+                serverClassification.preview.forEach(p => {
+                    const key = (p.code || "").toUpperCase();
+                    if (key) previewByCode.set(key, p);
+                });
+                rows = items.map(it => {
+                    const code = String(it.code || "").toUpperCase();
+                    const sp = previewByCode.get(code);
+                    return { item: it, status: sp?.status || "new", reason: sp?.reason || "" };
+                });
+                const c = serverClassification.counts;
+                summary.innerHTML = `
+                    <div class="review-stat"><span class="num">${serverClassification.total}</span><span class="lbl">إجمالي</span></div>
+                    <div class="review-stat ok"><span class="num">${c.new}</span><span class="lbl">جديد</span></div>
+                    <div class="review-stat warn"><span class="num">${c.dup}</span><span class="lbl">مكرر — تحديث</span></div>
+                    <div class="review-stat"><span class="num">${c.same}</span><span class="lbl">مطابق — تجاهل</span></div>
+                    <div class="review-stat err"><span class="num">${c.conflict}</span><span class="lbl">ناقص/خطأ</span></div>
+                `;
+            } else {
+                const existingMap = new Map(allSubs.map(s => [String(s.code).toUpperCase(), s]));
+                rows = items.map(it => {
+                    const code = String(it.code || "").toUpperCase();
+                    if (!code) return { item: it, status: "conflict", reason: "كود مفقود" };
+                    const ex = existingMap.get(code);
+                    if (!ex) return { item: it, status: "new", reason: "جديد" };
+                    return { item: it, status: "dup", reason: "موجود مسبقاً" };
+                });
+                const countNew = rows.filter(r => r.status === "new").length;
+                const countDup = rows.filter(r => r.status === "dup").length;
+                const countConflict = rows.filter(r => r.status === "conflict").length;
+                summary.innerHTML = `
+                    <div class="review-stat"><span class="num">${items.length}</span><span class="lbl">إجمالي</span></div>
+                    <div class="review-stat ok"><span class="num">${countNew}</span><span class="lbl">جديد</span></div>
+                    <div class="review-stat warn"><span class="num">${countDup}</span><span class="lbl">مكرر</span></div>
+                    <div class="review-stat err"><span class="num">${countConflict}</span><span class="lbl">خطأ</span></div>
+                `;
+            }
+
+            const tagFor = (r) => {
+                if (r.status === "new")      return `<span class="review-tag new">🆕 جديد</span>`;
+                if (r.status === "dup")      return `<span class="review-tag dup">♻️ مكرر — تحديث</span>`;
+                if (r.status === "same")     return `<span class="review-tag same">⏭️ مطابق — تجاهل</span>`;
+                return `<span class="review-tag conflict">⛔ ${r.reason || "خطأ"}</span>`;
+            };
+
+            body.innerHTML = `
+                <div class="review-section-title">👁️ معاينة (أول 200 سجل)</div>
+                <div class="review-table-wrap">
+                    <table class="review-table">
+                        <thead><tr>
+                            <th>التصنيف</th><th>الكود</th><th>المعرّف</th><th>الاسم</th>
+                            <th>الحالة</th><th>ينتهي</th>
+                        </tr></thead>
+                        <tbody>
+                        ${rows.slice(0, 200).map(r => `<tr>
+                            <td>${tagFor(r)}</td>
+                            <td style="font-family:monospace;font-weight:800;">${r.item.code || "—"}</td>
+                            <td>${r.item.account_id || "—"}</td>
+                            <td>${r.item.user_fullname || "—"}</td>
+                            <td>${r.item.account_status || "—"}</td>
+                            <td>${r.item.is_lifetime ? "∞" : fmtEpoch(r.item.expires_at)}</td>
+                        </tr>`).join("")}
+                        </tbody>
+                    </table>
+                </div>
+                ${rows.length > 200 ? `<p style="font-size:12px;color:#666;">… و ${rows.length - 200} سجل آخر لن يُعرض.</p>` : ""}
+            `;
+
+            const conflicts = rows.filter(r => r.status === "conflict").length;
+            document.getElementById("btn-confirm-import").disabled = conflicts === items.length;
+        }
+
+        function closeImportReview() {
+            document.getElementById("import-review-overlay").classList.add("hidden");
+            pendingImportItems = null;
+            pendingImportRaw = null;
+        }
+
+        async function confirmImport() {
+            if (!pendingImportItems || !pendingImportRaw) return;
+            const updateDup = document.getElementById("imp-opt-update-dup").checked;
+            const skipSame = document.getElementById("imp-opt-skip-same").checked;
+            const items = pendingImportItems;
+            const parsed = pendingImportRaw;
+
+            const mode = updateDup ? "merge" : "skip_existing";
+
+            closeImportReview();
+            const status = document.getElementById("db-json-status");
+            status.textContent = `⏳ جارٍ الاستيراد...`;
+            status.className = "db-json-status";
+
+            try {
+                const res = await fetch(`${ADMIN_API}/database/import`, {
                     method: "POST",
                     headers: { ...ADMIN_HEADERS, "Content-Type": "application/json" },
                     body: JSON.stringify({
                         mode,
+                        skip_same: skipSame,
                         items,
                         contacts: parsed.contacts || [],
                         recovery_codes: parsed.recovery_codes || [],
@@ -1228,17 +1476,15 @@
                     }),
                 });
 
-                if (res.ok) {
-                    const result = await res.json();
-                    status.textContent = `✅ ${result.message || "تم الاستيراد"}`;
-                    status.className = "db-json-status ok";
-                    showCopyToast("✅ تم استيراد قاعدة البيانات");
-                    await silentSync();
-                    return;
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    throw new Error(errData.detail || `HTTP ${res.status}`);
                 }
-
-                const errData = await res.json().catch(() => ({}));
-                throw new Error(errData.detail || `HTTP ${res.status}`);
+                const result = await res.json();
+                status.textContent = `✅ ${result.message || "تم الاستيراد"}`;
+                status.className = "db-json-status ok";
+                showCopyToast("✅ تم استيراد قاعدة البيانات");
+                await silentSync();
             } catch (err) {
                 status.textContent = `❌ ${err.message}`;
                 status.className = "db-json-status err";
@@ -1408,7 +1654,6 @@
                     || String(s.code).toLowerCase().includes(currentSearch)
                     || String(s.user_fullname || "").toLowerCase().includes(currentSearch)
                     || String(s.account_id || "").toLowerCase().includes(currentSearch)
-                    || String(s.bound_email || "").toLowerCase().includes(currentSearch)
                     || String(s.bound_phone || "").toLowerCase().includes(currentSearch)
                     || String(s.current_user_id || s.bound_user_id || "").toLowerCase().includes(currentSearch)
                     || String(s.public_ip || "").toLowerCase().includes(currentSearch)
@@ -1427,7 +1672,7 @@
                 if (currentFilter === 'expired') return isExpired;
                 if (currentFilter === 'suspended') return isSuspended;
                 if (currentFilter === 'unused') return isUnused;
-                if (currentFilter === 'bound') return !!(s.bound_email || s.bound_phone);
+                if (currentFilter === 'bound') return !!s.bound_phone;
                 return true;
             });
             renderUI();
@@ -1454,7 +1699,7 @@
             updateStats();
             const tbody = document.getElementById("subs-table-body");
             if (!filteredSubs.length) {
-                tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:20px;">لا توجد نتائج</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:20px;">لا توجد نتائج</td></tr>`;
                 updatePagination();
                 return;
             }
@@ -1462,26 +1707,23 @@
             tbody.innerHTML = filteredSubs.map(s => {
                 const st = getStatus(s);
                 const enc = encodeURIComponent(JSON.stringify(s));
+
+                // ⚠️ عمود "الحساب": المعرّف + الموبايل
                 const accLabel = s.account_id
-                    ? `${s.account_type === 'email' ? '📧' : s.account_type === 'phone' ? '📱' : '⏳'} ${s.account_id}`
-                    : '<span style="color:#ccc">—</span>';
+                    ? `<div style="display:flex; flex-direction:column; gap:2px;">
+                           <span style="font-weight:800;">🆔 ${s.account_id}</span>
+                           ${s.bound_phone
+                               ? `<span style="font-size:0.78em; color:#2e7d32;">📱 ${s.bound_phone}${s.bound_phone_verified_at ? ' ✅' : ' ⏳'}</span>`
+                               : `<span style="font-size:0.78em; color:#999;">— لا يوجد موبايل —</span>`}
+                       </div>`
+                    : `<div style="display:flex; flex-direction:column; gap:2px;">
+                           <span style="color:#ccc;">—</span>
+                           ${s.bound_phone ? `<span style="font-size:0.78em; color:#2e7d32;">📱 ${s.bound_phone}</span>` : ''}
+                       </div>`;
+
                 const restoreBadge = (s.restore_count > 0)
                     ? `<span class="badge-restored" title="عدد الاستعادات">🔁 ${s.restore_count}</span>`
                     : '';
-
-                let bindLabel = '<span style="color:#ccc">—</span>';
-                if (s.bound_email || s.bound_phone) {
-                    const parts = [];
-                    if (s.bound_email) {
-                        const v = s.bound_email_verified_at ? ' ✅' : ' ⏳';
-                        parts.push(`<span class="binding-badge email">📧 ${s.bound_email}${v}</span>`);
-                    }
-                    if (s.bound_phone) {
-                        const v = s.bound_phone_verified_at ? ' ✅' : ' ⏳';
-                        parts.push(`<span class="binding-badge phone">📱 ${s.bound_phone}${v}</span>`);
-                    }
-                    bindLabel = parts.join(' ');
-                }
 
                 const elapsedCell = buildElapsedCell(s);
 
@@ -1497,7 +1739,6 @@
                         <button onclick="copyCode('${s.code}', this)" style="background:none;border:none;cursor:pointer;">📋</button>
                     </td>
                     <td>${accLabel}</td>
-                    <td>${bindLabel}</td>
                     <td>${s.user_fullname || '<span style="color:#ccc">—</span>'}</td>
                     <td>${getDeviceIcon(s.os_version)} ${s.os_version || '-'}</td>
                     ${elapsedCell}
@@ -1523,7 +1764,7 @@
 
         function updateStats() {
             let active = 0, expired = 0, unused = 0, suspended = 0, restored = 0;
-            let boundEmail = 0, boundPhone = 0;
+            let boundPhone = 0;
             let pctSum = 0, pctCount = 0;
 
             allSubs.forEach(s => {
@@ -1533,7 +1774,6 @@
                 else if (s.is_active) active++;
 
                 if ((s.restore_count || 0) > 0) restored++;
-                if (s.bound_email) boundEmail++;
                 if (s.bound_phone) boundPhone++;
 
                 if (!s.is_lifetime && s.is_active) {
@@ -1547,7 +1787,6 @@
             document.getElementById("stat-expired").textContent = expired;
             document.getElementById("stat-suspended").textContent = suspended;
             document.getElementById("stat-restored").textContent = restored;
-            document.getElementById("stat-bound-email").textContent = boundEmail;
             document.getElementById("stat-bound-phone").textContent = boundPhone;
 
             const avgElapsed = pctCount > 0 ? Math.round(pctSum / pctCount) : 0;
@@ -1593,23 +1832,17 @@
             } catch {}
         }
 
-        // ═══════════════════════════════════════════════════════════
-        //  تحديث فوري بدون إعادة تحميل
-        // ═══════════════════════════════════════════════════════════
         function upsertSubLocal(newSub, oldCode = null) {
             if (!newSub || !newSub.code) return;
-
             if (oldCode && oldCode.toUpperCase() !== newSub.code.toUpperCase()) {
                 allSubs = allSubs.filter(s => String(s.code).toUpperCase() !== oldCode.toUpperCase());
             }
-
             const idx = allSubs.findIndex(s => String(s.code).toUpperCase() === newSub.code.toUpperCase());
             if (idx >= 0) {
                 allSubs[idx] = { ...allSubs[idx], ...newSub };
             } else {
                 allSubs.unshift(newSub);
             }
-
             applyFilters();
             loadStats();
         }
@@ -1643,12 +1876,10 @@
             document.getElementById("bound_ip").value = s.bound_ip || "";
             document.getElementById("is_active").value = s.is_active ? "true" : "false";
             document.getElementById("account_status").value = s.account_status || "active";
-            document.getElementById("account_type").value = s.account_type || "pending";
             document.getElementById("account_id").value = s.account_id || "";
+            document.getElementById("bound_phone_input").value = s.bound_phone || "";
             document.getElementById("notes").value = s.notes || "";
             document.getElementById("plan_select").value = inferPlanKey(s);
-            document.getElementById("bound_email_input").value = s.bound_email || "";
-            document.getElementById("bound_phone_input").value = s.bound_phone || "";
             const start = s.created_at ? new Date(s.created_at) : new Date();
             document.getElementById("start_date").value = start.toISOString().slice(0, 10);
             recalcExpiry();
@@ -1667,9 +1898,7 @@
                     os_version: s.os_version,
                     user_fullname: s.user_fullname,
                     account_id: s.account_id,
-                    account_type: s.account_type,
                     account_status: s.account_status,
-                    bound_email: s.bound_email,
                     bound_phone: s.bound_phone,
                 });
             } else {
@@ -1688,12 +1917,8 @@
         async function suspendAccount(accountId) {
             if (!accountId) return alert("لا يوجد حساب مرتبط لإيقافه");
             if (!confirm(`إيقاف الحساب "${accountId}"؟`)) return;
-
-            allSubs.forEach(s => {
-                if (s.account_id === accountId) s.account_status = "suspended";
-            });
+            allSubs.forEach(s => { if (s.account_id === accountId) s.account_status = "suspended"; });
             applyFilters();
-
             const res = await safeFetch(`${API}/${encodeURIComponent(accountId)}/suspend`, { method: "POST" });
             if (!res) { silentSync(); return; }
             silentSync();
@@ -1702,12 +1927,8 @@
         async function reactivateAccount(accountId) {
             if (!accountId) return alert("لا يوجد حساب مرتبط");
             if (!confirm(`إعادة تفعيل الحساب "${accountId}"؟`)) return;
-
-            allSubs.forEach(s => {
-                if (s.account_id === accountId) s.account_status = "active";
-            });
+            allSubs.forEach(s => { if (s.account_id === accountId) s.account_status = "active"; });
             applyFilters();
-
             const res = await safeFetch(`${API}/${encodeURIComponent(accountId)}/reactivate`, { method: "POST" });
             if (!res) { silentSync(); return; }
             silentSync();
@@ -1748,13 +1969,10 @@
                     const v = sub.bound_phone_verified_at ? "✅ موثّق" : "⏳ غير موثّق";
                     parts.push(`📱 ${sub.bound_phone} (${v})`);
                 }
-                if (sub.binding_method) {
-                    parts.push(`الطريقة: ${sub.binding_method}`);
-                }
+                if (sub.binding_method) parts.push(`الطريقة: ${sub.binding_method}`);
 
                 if (parts.length) {
-                    document.getElementById("binding-status").textContent =
-                        "الحالة الحالية: " + parts.join(" • ");
+                    document.getElementById("binding-status").textContent = "الحالة الحالية: " + parts.join(" • ");
                     document.getElementById("binding-status").style.color = "#2e7d32";
                     document.getElementById("binding-existing-actions").classList.remove("hidden");
                     document.getElementById("btn-unbind-email").style.display = sub.bound_email ? "inline-block" : "none";
@@ -1765,8 +1983,7 @@
                     document.getElementById("binding-status").style.color = "#666";
                 }
             } catch (err) {
-                document.getElementById("binding-status").textContent =
-                    `❌ فشل تحميل البيانات: ${err.message}`;
+                document.getElementById("binding-status").textContent = `❌ فشل تحميل البيانات: ${err.message}`;
                 document.getElementById("binding-status").style.color = "#d32f2f";
             }
         }
@@ -1796,7 +2013,6 @@
             } else {
                 document.getElementById("binding-status").textContent = `✅ تم ربط البريد: ${result.bound_email}`;
                 document.getElementById("binding-status").style.color = "#2e7d32";
-
                 const sub = allSubs.find(s => String(s.code).toUpperCase() === currentBindingCode.toUpperCase());
                 if (sub) {
                     sub.bound_email = result.bound_email;
@@ -1832,7 +2048,6 @@
             } else {
                 document.getElementById("binding-status").textContent = `✅ تم ربط الهاتف: ${result.bound_phone}`;
                 document.getElementById("binding-status").style.color = "#2e7d32";
-
                 const sub = allSubs.find(s => String(s.code).toUpperCase() === currentBindingCode.toUpperCase());
                 if (sub) {
                     sub.bound_phone = result.bound_phone;
@@ -2016,10 +2231,36 @@
             const codeValue = document.getElementById("code").value.trim().toUpperCase();
             if (!codeValue) return alert("❌ يرجى توليد كود أولاً");
 
+            // ✅ المعرّف إلزامي
+            const accountId = document.getElementById("account_id").value.trim();
+            if (!accountId) {
+                alert("❌ المعرّف إلزامي — أدخل معرّف الحساب");
+                document.getElementById("account_id").focus();
+                return;
+            }
+
+            // ✅ رقم الموبايل إلزامي
+            const boundPhone = document.getElementById("bound_phone_input").value.trim();
+            if (!boundPhone) {
+                alert("❌ رقم الموبايل إلزامي — أدخل رقم الموبايل");
+                document.getElementById("bound_phone_input").focus();
+                return;
+            }
+            if (!/^\+?[0-9 \-]{6,40}$/.test(boundPhone)) {
+                alert("❌ صيغة رقم الموبايل غير صحيحة — مثال: +967712345678");
+                document.getElementById("bound_phone_input").focus();
+                return;
+            }
+
+            // ✅ منع تكرار الكود
+            const available = await isCodeAvailable(codeValue);
+            if (!available) {
+                alert(`❌ الكود "${codeValue}" مستخدم بالفعل. اختر كوداً آخر.`);
+                return;
+            }
+
             const planKey = document.getElementById("plan_select").value;
             const plan = PLANS[planKey];
-            const boundEmail = document.getElementById("bound_email_input").value.trim();
-            const boundPhone = document.getElementById("bound_phone_input").value.trim();
 
             const body = {
                 code: codeValue,
@@ -2033,8 +2274,10 @@
                 current_user_id: document.getElementById("current_user_id_hidden").value || null,
                 bound_ip: document.getElementById("bound_ip").value.trim() || null,
                 user_fullname: document.getElementById("user_fullname").value.trim() || null,
-                account_id: document.getElementById("account_id").value.trim() || null,
-                account_type: document.getElementById("account_type").value,
+                account_id: accountId,
+                account_type: "phone",
+                bound_phone: boundPhone,
+                bound_email: null,
                 account_status: document.getElementById("account_status").value,
                 expires_at: document.getElementById("expires_at").value
                     ? parseInt(document.getElementById("expires_at").value, 10) : null,
@@ -2060,18 +2303,16 @@
             });
             if (!result) return;
 
-            if (boundEmail) {
-                await safeFetch(`${ADMIN_API}/profiles/${encodeURIComponent(codeValue)}/bind-email`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ email: boundEmail, method: "admin", reason: "من نموذج الإضافة" }),
-                });
-            }
+            // ربط الهاتف عبر نقطة النهاية الإدارية (للتحقق من التفرّد)
             if (boundPhone) {
                 await safeFetch(`${ADMIN_API}/profiles/${encodeURIComponent(codeValue)}/bind-phone`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ phone: boundPhone, method: "admin", reason: "من نموذج الإضافة" }),
+                    body: JSON.stringify({
+                        phone: boundPhone,
+                        method: "admin",
+                        reason: "من نموذج الإضافة",
+                    }),
                 });
             }
 
@@ -2081,8 +2322,8 @@
                 ...(isEdit ? allSubs.find(s => String(s.code).toUpperCase() === originalCode.toUpperCase()) || {} : {}),
                 ...body,
                 code: codeValue,
-                bound_email: boundEmail || null,
-                bound_phone: boundPhone || null,
+                bound_email: null,
+                bound_phone: boundPhone,
                 updated_at: new Date().toISOString(),
             };
             upsertSubLocal(optimistic, originalCode || null);
@@ -2104,7 +2345,7 @@
                     const data = await res.json();
                     const hash = JSON.stringify(data.map(s => [
                         s.code, s.account_status, s.is_active,
-                        s.bound_email, s.bound_phone, s.expires_at
+                        s.bound_phone, s.expires_at
                     ]));
                     if (hash === lastDataHash) return;
                     lastDataHash = hash;
