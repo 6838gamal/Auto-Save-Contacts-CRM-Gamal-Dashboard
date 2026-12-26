@@ -5,53 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>لوحة إدارة أكواد الاشتراك</title>
     <link rel="stylesheet" href="/static/style.css">
-    <style>
-        .binding-badge { font-size: 0.78em; padding: 2px 6px; border-radius: 8px; display: inline-block; margin: 1px; }
-        .binding-badge.email { background: #e3f2fd; color: #1565c0; }
-        .binding-badge.phone { background: #e8f5e9; color: #2e7d32; }
-        .binding-badge.verified { font-weight: bold; }
-        .binding-badge.unverified { opacity: 0.6; }
-
-        .recovery-badge { font-size: 0.78em; padding: 2px 6px; border-radius: 8px; background: #fff3e0; color: #e65100; }
-
-        .btn-bind { background: #1976d2; color: #fff; border: none; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 0.85em; }
-        .btn-bind:hover { background: #1565c0; }
-        .btn-bind.unbind { background: #d32f2f; }
-        .btn-bind.unbind:hover { background: #b71c1c; }
-        .btn-recovery { background: #ff9800; color: #fff; border: none; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 0.85em; }
-        .btn-recovery:hover { background: #f57c00; }
-        .btn-audit { background: #455a64; color: #fff; border: none; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 0.85em; }
-        .btn-audit:hover { background: #37474f; }
-
-        .overlay-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 20px; }
-        .overlay-modal.hidden { display: none; }
-        .overlay-card { background: #fff; border-radius: 12px; max-width: 720px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 20px; }
-        .overlay-card h3 { margin-top: 0; }
-        .overlay-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
-        .overlay-actions button { padding: 8px 16px; border-radius: 8px; border: none; cursor: pointer; }
-        .overlay-actions .cancel { background: #eee; }
-        .overlay-actions .save { background: var(--primary, #1976d2); color: #fff; }
-
-        .recovery-code-display { background: #fff3e0; border: 2px dashed #ff9800; padding: 14px; border-radius: 8px; text-align: center; font-family: monospace; font-size: 1.3em; font-weight: bold; color: #e65100; margin: 12px 0; user-select: all; }
-
-        .audit-table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
-        .audit-table th, .audit-table td { padding: 6px; border-bottom: 1px solid #eee; text-align: right; }
-        .audit-table th { background: #f5f5f5; font-weight: bold; }
-        .audit-action { font-family: monospace; font-weight: bold; padding: 2px 6px; border-radius: 4px; background: #e0e0e0; }
-
-        .form-row-inline { display: flex; gap: 8px; margin-bottom: 10px; }
-        .form-row-inline > * { flex: 1; }
-        .form-row-inline button { flex: 0 0 auto; padding: 8px 12px; border-radius: 8px; border: none; background: var(--primary, #1976d2); color: #fff; cursor: pointer; }
-
-        .otp-block { background: #f5f5f5; padding: 12px; border-radius: 8px; margin-top: 12px; }
-        .otp-block input { font-family: monospace; letter-spacing: 4px; text-align: center; font-size: 1.2em; padding: 8px; border-radius: 6px; border: 1px solid #ccc; width: 160px; }
-
-        .time-progress { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
-        .time-progress-bar { flex: 1; height: 10px; background: #eee; border-radius: 5px; overflow: hidden; }
-        .time-progress-fill { height: 100%; background: linear-gradient(90deg, #22c55e, #84cc16); transition: width 0.3s; }
-        .time-progress-fill.warn { background: linear-gradient(90deg, #f59e0b, #f97316); }
-        .time-progress-fill.danger { background: linear-gradient(90deg, #ef4444, #dc2626); }
-    </style>
 </head>
 <body>
 
@@ -183,11 +136,6 @@
             </div>
 
             <div class="action-row">
-                <div class="export-group">
-                    <button class="btn-export" onclick="exportAll('csv')">CSV ⬇️</button>
-                    <button class="btn-export" onclick="exportAll('xlsx')">Excel 📊</button>
-                    <button class="btn-export" onclick="openExportPicker()">تصدير المحدد 🎯</button>
-                </div>
                 <div class="refresh-info" onclick="loadSubs(false)" style="cursor:pointer;">
                     <span>تحديث الآن</span> <span id="refresh-indicator">🔄</span>
                 </div>
@@ -563,10 +511,19 @@
             startElapsedTicker();
             renderPlanFilters();
             renderPlanStats();
+
             document.addEventListener("keydown", (e) => {
                 if (e.key === "Escape") {
                     closeModal(); closeDetails(); closeBinding(); closeRecovery(); closeAudit();
                     closeExportReview(); closeImportReview();
+                }
+            });
+
+            // إغلاق قائمة الخيارات المتقدمة عند النقر خارجها
+            document.addEventListener("click", (e) => {
+                if (!e.target.closest(".adv-menu")) {
+                    document.querySelectorAll(".adv-dropdown.open").forEach(d => d.classList.remove("open"));
+                    document.querySelectorAll(".adv-toggle.open").forEach(b => b.classList.remove("open"));
                 }
             });
         });
@@ -577,6 +534,21 @@
         function toggleMobileMenu() {
             document.getElementById("sidebar").classList.toggle("active");
             document.getElementById("sidebar-overlay").classList.toggle("active");
+        }
+
+        function toggleAdvMenu(ev, menuId) {
+            ev.stopPropagation();
+            const menu = document.getElementById(menuId);
+            if (!menu) return;
+            const wasOpen = menu.classList.contains("open");
+
+            document.querySelectorAll('.adv-dropdown.open').forEach(d => d.classList.remove('open'));
+            document.querySelectorAll('.adv-toggle.open').forEach(b => b.classList.remove('open'));
+
+            if (!wasOpen) {
+                menu.classList.add('open');
+                menu.previousElementSibling.classList.add('open');
+            }
         }
 
         function showCopyToast(msg, isError = false) {
@@ -1104,143 +1076,7 @@
         }
 
         // ═══════════════════════════════════════════════════════════
-        //  التصدير — مع مراجعة
-        // ═══════════════════════════════════════════════════════════
-        function exportAll(format) {
-            if (!allSubs.length) return alert("لا توجد بيانات");
-            pendingExport = { type: "all", format };
-            renderExportReview(allSubs, `تصدير جميع الأكواد (${format.toUpperCase()})`);
-        }
-
-        function openExportPicker() {
-            const selected = Array.from(document.querySelectorAll(".row-select:checked")).map(cb => cb.value);
-            if (!selected.length) return alert("لم تحدد أي سجل.");
-            const format = (prompt("اختر الصيغة (csv أو xlsx):", "csv") || "csv").toLowerCase();
-            if (!["csv", "xlsx"].includes(format)) return alert("صيغة غير مدعومة");
-            const subset = allSubs.filter(s => selected.includes(s.code));
-            pendingExport = { type: "selected", format, codes: selected };
-            renderExportReview(subset, `تصدير ${selected.length} سجل محدد (${format.toUpperCase()})`);
-        }
-
-        function renderExportReview(list, title) {
-            const summary = document.getElementById("export-review-summary");
-            const body = document.getElementById("export-review-body");
-            document.getElementById("export-review-overlay").querySelector("h3").textContent = "📦 مراجعة: " + title;
-
-            const active = list.filter(s => s.is_active && s.account_status === "active").length;
-            const expired = list.filter(s => s.account_status === "expired").length;
-            const boundPhone = list.filter(s => s.bound_phone).length;
-
-            summary.innerHTML = `
-                <div class="review-stat"><span class="num">${list.length}</span><span class="lbl">إجمالي</span></div>
-                <div class="review-stat ok"><span class="num">${active}</span><span class="lbl">نشطة</span></div>
-                <div class="review-stat err"><span class="num">${expired}</span><span class="lbl">منتهية</span></div>
-                <div class="review-stat"><span class="num">${boundPhone}</span><span class="lbl">هاتف مربوط</span></div>
-            `;
-
-            const preview = list.slice(0, 200);
-            body.innerHTML = `
-                <div class="review-section-title">👁️ معاينة السجلات (${preview.length}${list.length > 200 ? " من " + list.length : ""})</div>
-                <div class="review-table-wrap">
-                    <table class="review-table">
-                        <thead><tr>
-                            <th>الكود</th><th>المعرّف</th><th>الاسم</th><th>الحالة</th>
-                            <th>الموبايل</th><th>ينتهي</th>
-                        </tr></thead>
-                        <tbody>
-                        ${preview.map(s => `<tr>
-                            <td style="font-family:monospace;font-weight:800;">${s.code}</td>
-                            <td>${s.account_id || "—"}</td>
-                            <td>${s.user_fullname || "—"}</td>
-                            <td>${s.account_status || "—"}</td>
-                            <td>${s.bound_phone || "—"}</td>
-                            <td>${s.is_lifetime ? "∞" : fmtEpoch(s.expires_at)}</td>
-                        </tr>`).join("")}
-                        </tbody>
-                    </table>
-                </div>
-            `;
-            document.getElementById("export-review-overlay").classList.remove("hidden");
-        }
-
-        function closeExportReview() {
-            document.getElementById("export-review-overlay").classList.add("hidden");
-            pendingExport = null;
-        }
-
-        async function confirmExport() {
-            if (!pendingExport) return;
-            const { type, format, codes } = pendingExport;
-
-            if (type === "db-json") {
-                const data = pendingDbExportData;
-                closeExportReview();
-                downloadJSON(data);
-                return;
-            }
-
-            closeExportReview();
-            if (type === "selected") {
-                window.location.href = `${EXPORT_API}/subscriptions?format=${format}&codes=${encodeURIComponent(codes.join(","))}`;
-                return;
-            }
-            window.location.href = `${EXPORT_API}/subscriptions?format=${format}`;
-        }
-
-        function downloadJSON(data) {
-            const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-            a.href = url;
-            a.download = `subscriptions_db_${stamp}.json`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            URL.revokeObjectURL(url);
-
-            const count = Array.isArray(data.subscriptions) ? data.subscriptions.length : "?";
-            const status = document.getElementById("db-json-status");
-            status.textContent = `✅ تم التصدير بنجاح (${count} سجل)`;
-            status.className = "db-json-status ok";
-            showCopyToast("✅ تم تصدير قاعدة البيانات");
-            pendingDbExportData = null;
-            pendingExport = null;
-        }
-
-        function exportContactOne() {
-            const uid = document.getElementById("bound_user_id").value
-                     || document.getElementById("current_user_id_hidden").value;
-            if (!uid) return alert("اختر جهازاً أولاً");
-            const cid = prompt("أدخل معرف جهة الاتصال (contact_id):");
-            if (!cid) return;
-            const fmt = (prompt("الصيغة (csv أو xlsx):", "csv") || "csv").toLowerCase();
-            window.location.href = `${EXPORT_API}/contacts?scope=one&contact_id=${encodeURIComponent(cid)}&format=${fmt}`;
-        }
-
-        function exportContactMany() {
-            const uid = document.getElementById("bound_user_id").value
-                     || document.getElementById("current_user_id_hidden").value;
-            if (!uid) return alert("اختر جهازاً أولاً");
-            const ids = prompt("أدخل معرفات جهات الاتصال مفصولة بفواصل (مثال: 1,2,3):");
-            if (!ids) return;
-            const fmt = (prompt("الصيغة (csv أو xlsx):", "csv") || "csv").toLowerCase();
-            window.location.href = `${EXPORT_API}/contacts?scope=many&contact_ids=${encodeURIComponent(ids)}&format=${fmt}`;
-        }
-
-        function exportContactAll() {
-            const uid = document.getElementById("bound_user_id").value
-                     || document.getElementById("current_user_id_hidden").value;
-            const fmt = (prompt("الصيغة (csv أو xlsx):", "csv") || "csv").toLowerCase();
-            if (uid) {
-                window.location.href = `${EXPORT_API}/contacts?scope=all&device_id=${encodeURIComponent(uid)}&format=${fmt}`;
-            } else {
-                window.location.href = `${EXPORT_API}/contacts?scope=all&format=${fmt}`;
-            }
-        }
-
-        // ═══════════════════════════════════════════════════════════
-        //  تصدير قاعدة البيانات JSON — مع مراجعة
+        //  التصدير — تصدير قاعدة البيانات JSON مع مراجعة
         // ═══════════════════════════════════════════════════════════
         async function exportDatabaseJSON() {
             const status = document.getElementById("db-json-status");
@@ -1309,6 +1145,76 @@
 
             pendingExport = { type: "db-json" };
             document.getElementById("export-review-overlay").classList.remove("hidden");
+        }
+
+        function closeExportReview() {
+            document.getElementById("export-review-overlay").classList.add("hidden");
+            pendingExport = null;
+        }
+
+        async function confirmExport() {
+            if (!pendingExport) return;
+            const { type } = pendingExport;
+
+            if (type === "db-json") {
+                const data = pendingDbExportData;
+                closeExportReview();
+                downloadJSON(data);
+                return;
+            }
+            closeExportReview();
+        }
+
+        function downloadJSON(data) {
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+            a.href = url;
+            a.download = `subscriptions_db_${stamp}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+
+            const count = Array.isArray(data.subscriptions) ? data.subscriptions.length : "?";
+            const status = document.getElementById("db-json-status");
+            status.textContent = `✅ تم التصدير بنجاح (${count} سجل)`;
+            status.className = "db-json-status ok";
+            showCopyToast("✅ تم تصدير قاعدة البيانات");
+            pendingDbExportData = null;
+            pendingExport = null;
+        }
+
+        function exportContactOne() {
+            const uid = document.getElementById("bound_user_id").value
+                     || document.getElementById("current_user_id_hidden").value;
+            if (!uid) return alert("اختر جهازاً أولاً");
+            const cid = prompt("أدخل معرف جهة الاتصال (contact_id):");
+            if (!cid) return;
+            const fmt = (prompt("الصيغة (csv أو xlsx):", "csv") || "csv").toLowerCase();
+            window.location.href = `${EXPORT_API}/contacts?scope=one&contact_id=${encodeURIComponent(cid)}&format=${fmt}`;
+        }
+
+        function exportContactMany() {
+            const uid = document.getElementById("bound_user_id").value
+                     || document.getElementById("current_user_id_hidden").value;
+            if (!uid) return alert("اختر جهازاً أولاً");
+            const ids = prompt("أدخل معرفات جهات الاتصال مفصولة بفواصل (مثال: 1,2,3):");
+            if (!ids) return;
+            const fmt = (prompt("الصيغة (csv أو xlsx):", "csv") || "csv").toLowerCase();
+            window.location.href = `${EXPORT_API}/contacts?scope=many&contact_ids=${encodeURIComponent(ids)}&format=${fmt}`;
+        }
+
+        function exportContactAll() {
+            const uid = document.getElementById("bound_user_id").value
+                     || document.getElementById("current_user_id_hidden").value;
+            const fmt = (prompt("الصيغة (csv أو xlsx):", "csv") || "csv").toLowerCase();
+            if (uid) {
+                window.location.href = `${EXPORT_API}/contacts?scope=all&device_id=${encodeURIComponent(uid)}&format=${fmt}`;
+            } else {
+                window.location.href = `${EXPORT_API}/contacts?scope=all&format=${fmt}`;
+            }
         }
 
         // ═══════════════════════════════════════════════════════════
@@ -1707,8 +1613,8 @@
             tbody.innerHTML = filteredSubs.map(s => {
                 const st = getStatus(s);
                 const enc = encodeURIComponent(JSON.stringify(s));
+                const safeId = s.code.replace(/[^A-Za-z0-9]/g, '');
 
-                // ⚠️ عمود "الحساب": المعرّف + الموبايل
                 const accLabel = s.account_id
                     ? `<div style="display:flex; flex-direction:column; gap:2px;">
                            <span style="font-weight:800;">🆔 ${s.account_id}</span>
@@ -1747,13 +1653,20 @@
                     <td>
                         <div class="action-btns">
                             <button class="btn-edit" onclick="editSub(JSON.parse(decodeURIComponent('${enc}')))" title="تعديل">✏️</button>
-                            ${s.account_status === 'suspended'
-                                ? `<button class="btn-reactivate" onclick="reactivateAccount('${s.account_id}')" title="إعادة تفعيل">▶️</button>`
-                                : `<button class="btn-suspend" onclick="suspendAccount('${s.account_id}')" title="إيقاف">⏸️</button>`}
-                            <button class="btn-details" onclick="openDetails(JSON.parse(decodeURIComponent('${enc}')))" title="كل التفاصيل">📋</button>
-                            <button class="btn-bind" onclick="openBinding('${s.code}')" title="ربط إيميل/رقم">🔗</button>
-                            <button class="btn-recovery" onclick="openRecovery('${s.code}')" title="رموز الاستعادة">🎫</button>
-                            <button class="btn-audit" onclick="openAudit('${s.code}')" title="سجل التدقيق">📜</button>
+
+                            <div class="adv-menu">
+                                <button class="adv-toggle" onclick="toggleAdvMenu(event, 'adv-${safeId}')" title="خيارات متقدمة">⋮</button>
+                                <div class="adv-dropdown" id="adv-${safeId}">
+                                    ${s.account_status === 'suspended'
+                                        ? `<button onclick="reactivateAccount('${s.account_id}')">▶️ إعادة تفعيل الحساب</button>`
+                                        : `<button onclick="suspendAccount('${s.account_id}')">⏸️ إيقاف الحساب</button>`}
+                                    <button onclick="openDetails(JSON.parse(decodeURIComponent('${enc}')))">📋 كل التفاصيل</button>
+                                    <button onclick="openBinding('${s.code}')">🔗 ربط بريد/رقم</button>
+                                    <button onclick="openRecovery('${s.code}')">🎫 رموز الاستعادة</button>
+                                    <button onclick="openAudit('${s.code}')">📜 سجل التدقيق</button>
+                                </div>
+                            </div>
+
                             <button class="btn-delete" onclick="deleteSub('${s.code}')" title="حذف">🗑️</button>
                         </div>
                     </td>
@@ -2231,7 +2144,6 @@
             const codeValue = document.getElementById("code").value.trim().toUpperCase();
             if (!codeValue) return alert("❌ يرجى توليد كود أولاً");
 
-            // ✅ المعرّف إلزامي
             const accountId = document.getElementById("account_id").value.trim();
             if (!accountId) {
                 alert("❌ المعرّف إلزامي — أدخل معرّف الحساب");
@@ -2239,7 +2151,6 @@
                 return;
             }
 
-            // ✅ رقم الموبايل إلزامي
             const boundPhone = document.getElementById("bound_phone_input").value.trim();
             if (!boundPhone) {
                 alert("❌ رقم الموبايل إلزامي — أدخل رقم الموبايل");
@@ -2252,7 +2163,6 @@
                 return;
             }
 
-            // ✅ منع تكرار الكود
             const available = await isCodeAvailable(codeValue);
             if (!available) {
                 alert(`❌ الكود "${codeValue}" مستخدم بالفعل. اختر كوداً آخر.`);
@@ -2303,7 +2213,6 @@
             });
             if (!result) return;
 
-            // ربط الهاتف عبر نقطة النهاية الإدارية (للتحقق من التفرّد)
             if (boundPhone) {
                 await safeFetch(`${ADMIN_API}/profiles/${encodeURIComponent(codeValue)}/bind-phone`, {
                     method: "POST",
