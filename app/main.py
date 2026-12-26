@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
+from sqlalchemy import text
 from typing import List, Optional
 import asyncio
 import secrets
@@ -23,6 +24,7 @@ import csv
 from . import schemas, crud, crud_contacts
 from .database import get_db, init_db, check_db_connection
 from .routers import mobile_api, admin
+from .models import Subscription as SubscriptionModel
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -218,7 +220,7 @@ def delete_subscription(code: str, db: Session = Depends(get_db)):
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  إعادة توليد كود اشتراك
+#  إعادة توليد كود اشتراك (نفس الصف — بدون تغيير الربط)
 # ═══════════════════════════════════════════════════════════════════
 
 def _generate_unique_code(db: Session, max_attempts: int = 20) -> str:
@@ -243,6 +245,150 @@ def regenerate_subscription_code(code: str, db: Session = Depends(get_db)):
     if not updated:
         raise HTTPException(status_code=500, detail="فشل تحديث الكود")
     return updated
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  تبديل كود الاشتراك (نقل كل البيانات + حذف القديم نهائياً)
+# ═══════════════════════════════════════════════════════════════════
+
+@app.post("/api/subscriptions/{old_code}/rename", response_model=schemas.SubscriptionResponse)
+def rename_subscription_full(
+    old_code: str,
+    payload: dict,
+    db: Session = Depends(get_db),
+):
+    """
+    تبديل كود الاشتراك:
+      - التحقق من أن الكود الجديد غير مستخدم.
+      - نقل كل الحقول (بما فيها الربط: bound_phone, account_id, ...) إلى الكود الجديد.
+      - نقل recovery_codes / binding_otps / code_usage_logs إلى الكود الجديد.
+      - حذف الكود القديم نهائياً.
+    Body: { "new_code": "ABC-1234-XYZ9" }
+    """
+    old_norm = (old_code or "").strip().upper()
+    new_norm = (payload.get("new_code") or "").strip().upper()
+
+    if not old_norm:
+        raise HTTPException(status_code=400, detail="الكود القديم مطلوب")
+    if not new_norm:
+        raise HTTPException(status_code=400, detail="الكود الجديد مطلوب")
+    if old_norm == new_norm:
+        raise HTTPException(status_code=400, detail="الكود الجديد مطابق للقديم")
+
+    old_sub = crud.get_subscription(db, old_norm)
+    if not old_sub:
+        raise HTTPException(status_code=404, detail=f"الكود القديم '{old_norm}' غير موجود")
+
+    if crud.get_subscription(db, new_norm) is not None:
+        raise HTTPException(status_code=409, detail=f"الكود الجديد '{new_norm}' مستخدم بالفعل")
+
+    try:
+        # 1) أنشئ صفاً جديداً بنسخ كل الحقول ما عدا code
+        new_row = SubscriptionModel(
+            code=new_norm,
+            plan_label=old_sub.plan_label,
+            is_subscribed=old_sub.is_subscribed,
+            is_active=old_sub.is_active,
+            is_trial=old_sub.is_trial,
+            is_lifetime=old_sub.is_lifetime,
+            duration_minutes=old_sub.duration_minutes,
+            max_contacts=old_sub.max_contacts,
+            used_contacts=old_sub.used_contacts,
+            account_id=old_sub.account_id,
+            account_type=old_sub.account_type,
+            recovery_secret_hash=old_sub.recovery_secret_hash,
+            user_fullname=old_sub.user_fullname,
+            bound_user_id=old_sub.bound_user_id,
+            current_user_id=old_sub.current_user_id,
+            bound_ip=old_sub.bound_ip,
+            account_status=old_sub.account_status,
+            suspended_at=old_sub.suspended_at,
+            restore_requested_at=old_sub.restore_requested_at,
+            last_restored_at=old_sub.last_restored_at,
+            restore_count=old_sub.restore_count,
+            subscription_started_at=old_sub.subscription_started_at,
+            subscription_expires_at=old_sub.subscription_expires_at,
+            remaining_minutes=old_sub.remaining_minutes,
+            activated_at=old_sub.activated_at,
+            expires_at=old_sub.expires_at,
+            notes=old_sub.notes,
+            device_id=old_sub.device_id,
+            android_id=old_sub.android_id,
+            install_uuid=old_sub.install_uuid,
+            public_ip=old_sub.public_ip,
+            local_ip=old_sub.local_ip,
+            location_info=old_sub.location_info,
+            device_model=old_sub.device_model,
+            os_version=old_sub.os_version,
+            network_type=old_sub.network_type,
+            saved_contacts_count=old_sub.saved_contacts_count,
+            free_contacts_used=old_sub.free_contacts_used,
+            free_contacts_limit=old_sub.free_contacts_limit,
+            free_tier_exhausted=old_sub.free_tier_exhausted,
+            app_version=old_sub.app_version,
+            bound_email=old_sub.bound_email,
+            bound_email_verified_at=old_sub.bound_email_verified_at,
+            bound_phone=old_sub.bound_phone,
+            bound_phone_verified_at=old_sub.bound_phone_verified_at,
+            binding_method=old_sub.binding_method,
+            binding_updated_at=old_sub.binding_updated_at,
+            binding_updated_by=old_sub.binding_updated_by,
+            identity_version=old_sub.identity_version,
+            last_seen_epoch_ms=old_sub.last_seen_epoch_ms,
+            first_seen=old_sub.first_seen,
+            last_seen=old_sub.last_seen,
+            created_at=old_sub.created_at,
+            updated_at=old_sub.updated_at,
+        )
+        db.add(new_row)
+        db.flush()  # لضمان إنشاء الصف الجديد قبل حذف القديم
+
+        # 2) انقل recovery_codes إلى الكود الجديد
+        db.execute(
+            text("UPDATE recovery_codes SET code = :new WHERE code = :old"),
+            {"new": new_norm, "old": old_norm},
+        )
+
+        # 3) انقل binding_otps إلى الكود الجديد
+        db.execute(
+            text("UPDATE binding_otps SET code = :new WHERE code = :old"),
+            {"new": new_norm, "old": old_norm},
+        )
+
+        # 4) انقل code_usage_logs (تاريخ الاستخدام) إلى الكود الجديد
+        db.execute(
+            text("UPDATE code_usage_logs SET code = :new WHERE code = :old"),
+            {"new": new_norm, "old": old_norm},
+        )
+
+        # 5) احذف الكود القديم (بعد نقل كل ما يشير إليه)
+        db.delete(old_sub)
+        db.commit()
+        db.refresh(new_row)
+
+        # 6) سجل تدقيق
+        try:
+            crud.log_admin_audit(
+                db=db,
+                admin_id="admin_dashboard",
+                action="RENAME_CODE",
+                target_code=new_norm,
+                target_account_id=new_row.account_id,
+                field_name="code",
+                old_value=old_norm,
+                new_value=new_norm,
+                reason="تبديل كود الاشتراك من اللوحة",
+                ip_address=None,
+                metadata_json=None,
+            )
+        except Exception:
+            pass
+
+        return new_row
+
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"فشل تبديل الكود: {str(e)}")
 
 
 # ═══════════════════════════════════════════════════════════════════
