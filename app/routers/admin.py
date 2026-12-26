@@ -1,7 +1,7 @@
 # ═══════════════════════════════════════════════════════════════════
 #  routers/admin.py — مسارات لوحة التحكم الإدارية
 #  يشمل: PATCH انتقائي، ربط إيميل/رقم، OTP، رموز استعادة، تدقيق
-#         + تصدير/استيراد قاعدة البيانات (JSON)
+#         + تصدير/استيراد قاعدة البيانات (JSON) + معاينة الاستيراد
 # ═══════════════════════════════════════════════════════════════════
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
@@ -24,11 +24,6 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 # ═══════════════════════════════════════════════════════════════════
 
 def get_admin_id(request: Request) -> str:
-    """
-    يستخرج هوية الأدمن من الطلب.
-    - الافتراضي: ترويسة X-Admin-Id.
-    - عدّلها لاحقًا لـ JWT / session / API key.
-    """
     admin_id = request.headers.get("X-Admin-Id") or request.headers.get("X-Admin-User")
     if not admin_id:
         return "unknown_admin"
@@ -48,7 +43,6 @@ def get_client_ip(request: Request) -> Optional[str]:
 
 
 def _translate_value_error(e: ValueError) -> HTTPException:
-    """يترجم أخطاء crud إلى HTTPException ذات رمز مناسب."""
     code = str(e)
     if code == "STALE_VERSION":
         return HTTPException(
@@ -79,6 +73,16 @@ def _translate_value_error(e: ValueError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=code)
 
 
+def _norm_code(v) -> str:
+    return str(v or "").strip().upper()
+
+
+def _existing_map(db: Session) -> dict:
+    """فهرس الكودات الموجودة حالياً في subscription_codes."""
+    rows = db.query(crud.models.Subscription).all()
+    return {_norm_code(r.code): r for r in rows}
+
+
 # ═══════════════════════════════════════════════════════════════════
 #  PATCH انتقائي للبروفايل
 # ═══════════════════════════════════════════════════════════════════
@@ -90,12 +94,6 @@ def admin_patch_profile(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """
-    تعديل انتقائي: خطة، حالة، انتهاء، اسم، ملاحظات.
-    - يمنع الحقول المحظورة (account_id, recovery_secret_hash, bound_user_id).
-    - يسجّل كل تغيير في admin_audit_log.
-    - يدعم قفل تفاؤلي عبر identity_version (اختياري).
-    """
     admin_id = get_admin_id(request)
     ip = get_client_ip(request)
     try:
@@ -122,10 +120,6 @@ def admin_bind_email(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """
-    method='admin' → يربط مباشرة (verified الآن).
-    method='otp'   → يُنشئ OTP ويُعيد otp_id (أرسله للمستخدم عبر بريدك).
-    """
     admin_id = get_admin_id(request)
     ip = get_client_ip(request)
     try:
@@ -255,10 +249,6 @@ def admin_issue_recovery_code(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """
-    ⚠️ الرمز الخام (raw_code) يُعاد مرة واحدة فقط هنا.
-    بعدها لا يمكن استرجاعه — فقط code_prefix يظهر في القائمة.
-    """
     admin_id = get_admin_id(request)
     ip = get_client_ip(request)
     result = crud.issue_recovery_code(
@@ -372,7 +362,6 @@ def _now_iso() -> str:
 
 
 def _model_to_dict(obj) -> dict:
-    """تحويل صف SQLAlchemy إلى dict قابل للتسلسل JSON."""
     result = {}
     for col in obj.__table__.columns:
         val = getattr(obj, col.name)
@@ -384,10 +373,6 @@ def _model_to_dict(obj) -> dict:
 
 @router.get("/database/export")
 def admin_export_database(request: Request, db: Session = Depends(get_db)):
-    """
-    تصدير قاعدة البيانات كاملة بصيغة JSON.
-    يشمل: subscriptions, contacts, recovery_codes, admin_audit_logs.
-    """
     admin_id = get_admin_id(request)
     try:
         models = crud.models
@@ -417,22 +402,25 @@ def admin_export_database(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=f"فشل التصدير: {str(e)}")
 
 
-# الحقول المسموح استيرادها لكل جدول (لتجنب حقن حقول غير مرغوبة)
+# الحقول المسموح استيرادها للاشتراكات — قائمة مُقيّدة لأمان الاستيراد
 _SUB_IMPORT_FIELDS = {
-    "code", "plan_label", "account_id", "account_type", "account_status",
-    "bound_email", "bound_phone", "bound_email_verified_at", "bound_phone_verified_at",
+    "plan_label", "account_id", "account_type", "account_status",
+    "user_fullname", "notes",
+    "bound_email", "bound_phone",
+    "bound_email_verified_at", "bound_phone_verified_at",
     "binding_method", "binding_updated_at", "binding_updated_by",
-    "user_fullname", "current_user_id", "bound_user_id", "bound_ip",
     "is_subscribed", "is_active", "is_trial", "is_lifetime",
-    "duration_minutes", "subscription_started_at", "subscription_expires_at",
-    "expires_at", "restore_count", "last_restored_at", "suspended_at",
-    "restore_requested_at", "notes",
+    "duration_minutes", "restore_count", "last_restored_at",
+    "suspended_at", "restore_requested_at",
+    "subscription_started_at", "subscription_expires_at",
+    "expires_at", "remaining_minutes",
+    "first_seen", "last_seen", "last_seen_epoch_ms",
     "device_id", "android_id", "install_uuid", "device_model", "os_version",
     "network_type", "public_ip", "local_ip", "location_info",
+    "app_version", "last_used_user_id",
     "saved_contacts_count", "max_contacts", "used_contacts",
     "free_contacts_used", "free_contacts_limit", "free_tier_exhausted",
-    "first_seen", "last_seen", "last_seen_epoch_ms", "last_used_user_id",
-    "app_version", "identity_version",
+    "current_user_id", "bound_user_id", "bound_ip",
     "created_at", "updated_at",
 }
 
@@ -454,7 +442,6 @@ _AUDIT_IMPORT_FIELDS = {
 
 
 def _parse_iso_datetime(val):
-    """تحويل نص ISO إلى datetime إن أمكن، وإلا إرجاعه كما هو."""
     if val is None:
         return None
     if isinstance(val, datetime):
@@ -467,88 +454,178 @@ def _parse_iso_datetime(val):
     return val
 
 
-@router.post("/database/import")
-async def admin_import_database(request: Request, db: Session = Depends(get_db)):
-    """
-    استيراد قاعدة البيانات من JSON.
-    Body: { "mode": "merge" | "replace", "items": [...],
-            "contacts": [...], "recovery_codes": [...], "admin_audit_logs": [...] }
-    - merge: تحديث الموجود (بالكود) وإضافة الجديد
-    - replace: حذف كل الاشتراكات ثم الاستيراد
-    """
+def _prepare_sub_payload(raw: dict) -> dict:
+    clean = {}
+    for k, v in raw.items():
+        if k not in _SUB_IMPORT_FIELDS:
+            continue
+        if k == "code":
+            continue
+        if k in (
+            "created_at", "updated_at",
+            "bound_email_verified_at", "bound_phone_verified_at",
+            "binding_updated_at", "last_restored_at",
+            "suspended_at", "restore_requested_at",
+            "first_seen", "last_seen",
+        ):
+            clean[k] = _parse_iso_datetime(v)
+        else:
+            clean[k] = v
+    return clean
+
+
+# ─── معاينة الاستيراد (لا تكتب شيئاً) ──────────────────────
+
+def _same_record(existing, payload: dict) -> bool:
+    return (
+        (existing.account_status or "") == (payload.get("account_status") or "")
+        and bool(existing.is_active) == bool(payload.get("is_active"))
+        and (existing.bound_phone or "") == (payload.get("bound_phone") or "")
+        and (existing.user_fullname or "") == (payload.get("user_fullname") or "")
+        and int(existing.expires_at or 0) == int(payload.get("expires_at") or 0)
+        and (existing.account_id or "") == (payload.get("account_id") or "")
+    )
+
+
+def _classify(items: list, existing_map: dict) -> list:
+    out = []
+    for it in items:
+        if not isinstance(it, dict):
+            out.append((it, "conflict", "سجل غير صالح"))
+            continue
+        code = _norm_code(it.get("code"))
+        if not code:
+            out.append((it, "conflict", "كود مفقود"))
+            continue
+        ex = existing_map.get(code)
+        if ex is None:
+            out.append((it, "new", "جديد"))
+        elif _same_record(ex, it):
+            out.append((it, "same", "مطابق تماماً"))
+        else:
+            out.append((it, "dup", "مكرر ببيانات مختلفة"))
+    return out
+
+
+@router.post("/database/preview", response_model=schemas.DatabasePreviewResponse)
+def admin_preview_database(
+    payload: schemas.DatabasePreviewPayload,
+    db: Session = Depends(get_db),
+):
+    existing = _existing_map(db)
+    classified = _classify(payload.items, existing)
+
+    counts = {"new": 0, "dup": 0, "same": 0, "conflict": 0}
+    preview = []
+    for it, st, reason in classified:
+        counts[st] += 1
+        if len(preview) < 200:
+            preview.append(schemas.DatabasePreviewItem(
+                code=_norm_code(it.get("code")) if isinstance(it, dict) else None,
+                account_id=it.get("account_id") if isinstance(it, dict) else None,
+                user_fullname=it.get("user_fullname") if isinstance(it, dict) else None,
+                account_status=it.get("account_status") if isinstance(it, dict) else None,
+                expires_at=it.get("expires_at") if isinstance(it, dict) else None,
+                is_lifetime=it.get("is_lifetime") if isinstance(it, dict) else None,
+                status=st,
+                reason=reason,
+            ))
+
+    return schemas.DatabasePreviewResponse(
+        total=len(classified),
+        counts=schemas.DatabasePreviewCounts(**counts),
+        preview=preview,
+        has_conflicts=counts["conflict"] > 0,
+    )
+
+
+# ─── تنفيذ الاستيراد (آمن — بدون فقدان حسابات) ──────────────
+
+@router.post("/database/import", response_model=schemas.DatabaseImportResponse)
+async def admin_import_database(
+    request: Request,
+    db: Session = Depends(get_db),
+):
     admin_id = get_admin_id(request)
     try:
         body = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="JSON غير صالح")
 
-    mode = (body.get("mode") or "merge").lower()
-    if mode not in ("merge", "replace"):
-        raise HTTPException(status_code=400, detail="mode يجب أن يكون merge أو replace")
+    raw_mode = (body.get("mode") or "merge").lower()
+    if raw_mode == "replace":
+        raise HTTPException(
+            status_code=400,
+            detail="وضع الاستبدال (replace) معطّل لحماية الحسابات. استخدم merge أو skip_existing.",
+        )
+    if raw_mode not in ("merge", "skip_existing"):
+        raise HTTPException(status_code=400, detail="mode يجب أن يكون merge أو skip_existing")
 
+    mode = raw_mode
+    skip_same = bool(body.get("skip_same", True))
     items = body.get("items") or []
     if not isinstance(items, list) or not items:
         raise HTTPException(status_code=400, detail="لا توجد سجلات للاستيراد")
 
     models = crud.models
-    imported = 0
-    updated = 0
-    skipped = 0
+    existing = _existing_map(db)
+    classified = _classify(items, existing)
+
+    added = updated = skipped = failed = 0
     errors = []
 
     try:
-        # ─── وضع الاستبدال: حذف كل الجداول أولاً ───
-        if mode == "replace":
-            db.query(models.Contact).delete()
-            db.query(models.RecoveryCode).delete()
-            db.query(models.AdminAuditLog).delete()
-            db.query(models.Subscription).delete()
-            db.flush()
+        for it, st, _reason in classified:
+            code = _norm_code(it.get("code")) if isinstance(it, dict) else ""
+            if not code or st == "conflict":
+                failed += 1
+                if len(errors) < 20:
+                    errors.append(f"سجل مرفوض: {_reason}")
+                continue
 
-        # ─── استيراد الاشتراكات ───
-        for idx, raw in enumerate(items):
-            if not isinstance(raw, dict):
+            if st == "new":
+                try:
+                    clean = _prepare_sub_payload(it)
+                    clean["code"] = code
+                    db.add(models.Subscription(**clean))
+                    db.commit()
+                    added += 1
+                    existing[code] = (
+                        db.query(models.Subscription)
+                        .filter(models.Subscription.code == code)
+                        .first()
+                    )
+                except Exception as e:
+                    db.rollback()
+                    failed += 1
+                    if len(errors) < 20:
+                        errors.append(f"إضافة {code}: {str(e)}")
+                continue
+
+            cur = existing[code]
+            if mode == "skip_existing":
                 skipped += 1
                 continue
-            code = (raw.get("code") or "").strip().upper()
-            if not code:
+            if st == "same" and skip_same:
                 skipped += 1
                 continue
 
             try:
-                clean = {}
-                for k, v in raw.items():
-                    if k in _SUB_IMPORT_FIELDS:
-                        if k in ("created_at", "updated_at",
-                                 "bound_email_verified_at", "bound_phone_verified_at",
-                                 "binding_updated_at", "last_restored_at",
-                                 "suspended_at", "restore_requested_at",
-                                 "first_seen", "last_seen"):
-                            clean[k] = _parse_iso_datetime(v)
-                        else:
-                            clean[k] = v
-                clean["code"] = code
-
-                existing = crud.get_subscription(db, code)
-                if existing:
-                    for k, v in clean.items():
-                        if k != "code":
-                            setattr(existing, k, v)
-                    updated += 1
-                else:
-                    obj = models.Subscription(**clean)
-                    db.add(obj)
-                    imported += 1
+                clean = _prepare_sub_payload(it)
+                for k, v in clean.items():
+                    if k != "code" and k in _SUB_IMPORT_FIELDS:
+                        setattr(cur, k, v)
+                db.commit()
+                updated += 1
             except Exception as e:
-                errors.append(f"السجل #{idx + 1} (code={code}): {str(e)}")
-                skipped += 1
+                db.rollback()
+                failed += 1
+                if len(errors) < 20:
+                    errors.append(f"تحديث {code}: {str(e)}")
 
-        db.commit()
-
-        # ─── استيراد جهات الاتصال ───
-        contacts_imported = 0
+        contacts_added = 0
         contacts_raw = body.get("contacts") or []
-        if isinstance(contacts_raw, list) and contacts_raw:
+        if isinstance(contacts_raw, list):
             for c in contacts_raw:
                 if not isinstance(c, dict):
                     continue
@@ -570,15 +647,15 @@ async def admin_import_database(request: Request, db: Session = Depends(get_db))
                     if dup:
                         continue
                     db.add(models.Contact(**clean))
-                    contacts_imported += 1
+                    contacts_added += 1
                 except Exception as e:
-                    errors.append(f"جهة اتصال: {str(e)}")
+                    if len(errors) < 20:
+                        errors.append(f"جهة اتصال: {str(e)}")
             db.commit()
 
-        # ─── استيراد رموز الاستعادة ───
         recovery_imported = 0
         recovery_raw = body.get("recovery_codes") or []
-        if isinstance(recovery_raw, list) and recovery_raw:
+        if isinstance(recovery_raw, list):
             for r in recovery_raw:
                 if not isinstance(r, dict):
                     continue
@@ -599,13 +676,13 @@ async def admin_import_database(request: Request, db: Session = Depends(get_db))
                     db.add(models.RecoveryCode(**clean))
                     recovery_imported += 1
                 except Exception as e:
-                    errors.append(f"رمز استعادة: {str(e)}")
+                    if len(errors) < 20:
+                        errors.append(f"رمز استعادة: {str(e)}")
             db.commit()
 
-        # ─── استيراد سجل التدقيق ───
         audit_imported = 0
         audit_raw = body.get("admin_audit_logs") or []
-        if isinstance(audit_raw, list) and audit_raw:
+        if isinstance(audit_raw, list):
             for a in audit_raw:
                 if not isinstance(a, dict):
                     continue
@@ -618,10 +695,10 @@ async def admin_import_database(request: Request, db: Session = Depends(get_db))
                     db.add(models.AdminAuditLog(**clean))
                     audit_imported += 1
                 except Exception as e:
-                    errors.append(f"سجل تدقيق: {str(e)}")
+                    if len(errors) < 20:
+                        errors.append(f"سجل تدقيق: {str(e)}")
             db.commit()
 
-        # ─── تسجيل في سجل التدقيق ───
         try:
             crud.log_admin_audit(
                 db=db,
@@ -631,38 +708,34 @@ async def admin_import_database(request: Request, db: Session = Depends(get_db))
                 target_account_id=None,
                 field_name=None,
                 old_value=None,
-                new_value=f"mode={mode}, imported={imported}, updated={updated}",
+                new_value=f"mode={mode}, added={added}, updated={updated}",
                 reason="استيراد قاعدة البيانات من JSON",
                 ip_address=get_client_ip(request),
                 metadata_json=json.dumps({
                     "mode": mode,
-                    "imported": imported,
+                    "skip_same": skip_same,
+                    "added": added,
                     "updated": updated,
                     "skipped": skipped,
-                    "contacts_imported": contacts_imported,
-                    "recovery_imported": recovery_imported,
-                    "audit_imported": audit_imported,
+                    "failed": failed,
                 }),
             )
         except Exception:
             pass
 
-        return {
-            "status": "ok",
-            "mode": mode,
-            "imported": imported,
-            "updated": updated,
-            "skipped": skipped,
-            "contacts_imported": contacts_imported,
-            "recovery_imported": recovery_imported,
-            "audit_imported": audit_imported,
-            "errors": errors[:20],
-            "message": (
-                f"تم الاستيراد: {imported} جديد، {updated} محدّث، "
-                f"{skipped} متجاهل، {contacts_imported} جهة اتصال، "
-                f"{recovery_imported} رمز استعادة، {audit_imported} سجل تدقيق"
+        return schemas.DatabaseImportResponse(
+            ok=True,
+            message=(
+                f"تم الاستيراد: {added} جديد، {updated} محدّث، "
+                f"{skipped} متجاهل، {failed} فشل"
             ),
-        }
+            added=added,
+            updated=updated,
+            skipped=skipped,
+            failed=failed,
+            contacts_added=contacts_added,
+            admin_id=admin_id,
+        )
 
     except SQLAlchemyError as e:
         db.rollback()
