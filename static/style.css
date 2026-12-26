@@ -373,16 +373,105 @@ body {
     font-weight: 700;
 }
 
-.action-btns { display: flex; gap: 6px; flex-wrap: wrap; }
-.action-btns button {
-    width: 32px; height: 32px; border-radius: 8px; border: none; cursor: pointer;
-    font-size: 14px; display: flex; align-items: center; justify-content: center;
+/* ═══════════════════════════════════════════════════════════
+   قائمة الإجراءات المتقدمة (تبسيط عمود الإجراءات)
+   ═══════════════════════════════════════════════════════════ */
+
+/* صف الأزرار: تعديل + خيارات + حذف */
+.action-btns {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+}
+
+/* الأزرار المباشرة فقط (تجاوز القاعدة القديمة) */
+.action-btns > button {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 .btn-edit { background: var(--warning-light); color: #b45309; }
 .btn-delete { background: var(--danger-light); color: var(--danger); }
 .btn-suspend { background: var(--orange-light); color: var(--orange); }
 .btn-reactivate { background: var(--success-light); color: #15803d; }
 .btn-details { background: var(--primary-light); color: var(--primary); }
+
+/* حاوية القائمة المنسدلة */
+.adv-menu {
+    position: relative;
+    display: inline-block;
+}
+
+.adv-toggle {
+    background: #455a64;
+    color: #fff;
+    border: none;
+    padding: 0 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 16px;
+    font-weight: 800;
+    font-family: inherit;
+    height: 32px;
+    min-width: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.2s;
+}
+.adv-toggle:hover { background: #37474f; }
+.adv-toggle.open { background: #263238; }
+
+/* القائمة نفسها */
+.adv-dropdown {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 60;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+    min-width: 200px;
+    padding: 6px;
+    display: none;
+    animation: advFadeIn 0.15s ease;
+}
+.adv-dropdown.open { display: block; }
+
+@keyframes advFadeIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+.adv-dropdown button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    background: none;
+    border: none;
+    text-align: right;
+    padding: 9px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    color: var(--text);
+    white-space: nowrap;
+    transition: background 0.15s;
+}
+.adv-dropdown button:hover { background: #f1f5f9; }
+.adv-dropdown button.danger { color: var(--danger); }
+.adv-dropdown button.danger:hover { background: #fee2e2; }
 
 /* صف التفاصيل المتقدم داخل الجدول */
 .details-row-expanded td {
@@ -560,98 +649,8 @@ body {
 .copy-toast.error { background: #b91c1c; }
 
 /* ============================================================
-   التجاوب
-   ============================================================ */
-@media (max-width: 1280px) {
-    .stats-grid { grid-template-columns: repeat(3, 1fr); }
-}
-
-@media (max-width: 1024px) {
-    .main-content { padding: 16px; }
-    .stats-grid { grid-template-columns: repeat(3, 1fr); }
-}
-
-@media (max-width: 768px) {
-    body { overflow-y: auto; }
-    .sidebar { transform: translateX(100%); }
-    .sidebar.active { transform: translateX(0); }
-
-    .main-content {
-        margin-right: 0;
-        width: 100%;
-        padding: 12px 12px 20px;
-        height: auto;
-        min-height: 100vh;
-    }
-
-    .menu-toggle { display: flex; }
-
-    .top-header {
-        background: var(--primary);
-        padding: 12px 16px;
-        border-radius: 12px;
-        color: #fff;
-        margin-bottom: 16px;
-        flex-direction: row-reverse;
-        justify-content: space-between;
-        align-items: center;
-    }
-    .menu-toggle span { background: #fff; }
-    .header-title { text-align: center; flex: 1; }
-    .header-title h1 { color: #fff; font-size: 16px; }
-    .header-title p { color: #a5b4fc; font-size: 11px; }
-    .user-profile { flex-direction: row-reverse; }
-    .user-avatar { width: 36px; height: 36px; font-size: 18px; background: rgba(255,255,255,0.2); color: #fff; }
-    .user-info { text-align: right; display: none; }
-
-    .stats-grid { gap: 8px; margin-bottom: 16px; grid-template-columns: repeat(2, 1fr); }
-    .stat-card { padding: 10px; flex-direction: column; text-align: center; gap: 4px; }
-    .stat-icon { width: 32px; height: 32px; font-size: 16px; border-radius: 8px; }
-    .stat-value { font-size: 18px; }
-    .stat-label { font-size: 10px; }
-
-    .btn-add-main { padding: 12px; font-size: 15px; margin-bottom: 16px; }
-
-    .filter-section { padding: 12px; margin-bottom: 16px; }
-    .filter-header { display: none; }
-    .search-bar input { padding: 10px 36px 10px 12px; font-size: 13px; }
-    .pill { padding: 6px 12px; font-size: 11px; }
-
-    .action-row { flex-direction: column-reverse; gap: 10px; align-items: stretch; }
-    .export-group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .btn-export { justify-content: center; padding: 8px; font-size: 12px; }
-    .btn-export:nth-child(3) { grid-column: 1 / -1; }
-    .refresh-info { justify-content: center; font-size: 12px; }
-
-    .table-responsive {
-        max-height: 350px;
-        border-radius: 12px;
-    }
-    .data-table th, .data-table td {
-        padding: 10px 8px;
-        font-size: 12px;
-    }
-
-    .pagination-row { padding: 12px; font-size: 12px; }
-
-    .modal-overlay { align-items: flex-end; }
-    .modal-content { max-width: 100%; border-radius: 20px 20px 0 0; max-height: 85vh; }
-    .details-modal { max-width: 100% !important; }
-    .details-body { max-height: 70vh; padding: 16px; }
-    .modal-grid { grid-template-columns: 1fr; gap: 12px; padding: 16px; }
-    .modal-footer { padding: 16px; }
-    .btn-save, .btn-cancel { flex: 1; padding: 14px; }
-
-    .user-details-card { grid-template-columns: 1fr; }
-    .details-row { flex-direction: column; gap: 2px; align-items: flex-start; }
-    .details-value { text-align: right; }
-}
-
-/* ═══════════════════════════════════════════════════════════
    الإضافات — ربط الإيميل/الرقم + رموز الاستعادة + التدقيق
-   ═══════════════════════════════════════════════════════════ */
-
-/* ─── شارات الربط ─────────────────────────────────────────── */
+   ============================================================ */
 .binding-badge {
     display: inline-flex;
     align-items: center;
@@ -681,7 +680,6 @@ body {
     font-weight: 700;
 }
 
-/* ─── أزرار الإجراءات الإضافية ────────────────────────────── */
 .btn-bind,
 .btn-recovery,
 .btn-audit {
@@ -706,7 +704,6 @@ body {
 .btn-recovery:active,
 .btn-audit:active { transform: scale(0.95); }
 
-/* ─── بطاقات إحصاء إضافية ─────────────────────────────────── */
 .stat-card.teal {
     background: linear-gradient(to left, #fff, #f0fdfa);
     border-color: #ccfbf1;
@@ -728,7 +725,6 @@ body {
     color: #4f46e5;
 }
 
-/* ─── النوافذ المنبثقة الجديدة (overlay-modal) ─────────────── */
 .overlay-modal {
     position: fixed;
     inset: 0;
@@ -792,7 +788,6 @@ body {
 }
 .overlay-actions .save:hover { background: #1a41b8; }
 
-/* ─── صفوف النموذج الأفقية ────────────────────────────────── */
 .form-row-inline {
     display: flex;
     gap: 8px;
@@ -833,7 +828,6 @@ body {
 .form-row-inline > button:hover { background: #1a41b8; }
 .form-row-inline > button:active { transform: scale(0.97); }
 
-/* ─── رمز الاستعادة المعروض ──────────────────────────────── */
 .recovery-code-display {
     background: #fff3e0;
     border: 2px dashed #ff9800;
@@ -854,7 +848,6 @@ body {
     background: #ffe0b2;
 }
 
-/* ─── كتلة OTP ────────────────────────────────────────────── */
 .otp-block {
     background: #f8fafc;
     padding: 16px;
@@ -891,7 +884,6 @@ body {
     background: #fff;
 }
 
-/* ─── جدول التدقيق ────────────────────────────────────────── */
 .audit-table {
     width: 100%;
     border-collapse: collapse;
@@ -938,7 +930,6 @@ body {
 .audit-action[data-action*="patch"]     { background: #e8f5e9; color: #2e7d32; }
 .audit-action[data-action*="verify"]    { background: #f3e5f5; color: #6a1b9a; }
 
-/* ─── قائمة رموز الاستعادة ───────────────────────────────── */
 #recovery-list .details-row {
     padding: 12px;
     background: #fff;
@@ -977,7 +968,6 @@ body {
 }
 #recovery-list .details-value button:hover { background: #b91c1c; }
 
-/* ─── عنوان قسم داخل نافذة الربط ─────────────────────────── */
 #binding-status {
     padding: 10px;
     border-radius: 8px;
@@ -989,20 +979,9 @@ body {
 }
 #binding-status:empty { display: none; }
 
-/* ─── تحسين بطاقة التفاصيل في نموذج الإضافة ──────────────── */
-.user-details-card .detail-actions button {
-    transition: background 0.2s;
-}
-.user-details-card .detail-actions button:hover {
-    background: var(--primary-light) !important;
-    border-color: var(--primary) !important;
-}
-
 /* ═══════════════════════════════════════════════════════════
    الفترة المنقضية + فلاتر الباقات + JSON
    ═══════════════════════════════════════════════════════════ */
-
-/* ─── عمود الفترة المنقضية في الجدول ─────────────────────────── */
 .elapsed-cell {
     min-width: 160px;
     direction: rtl;
@@ -1054,7 +1033,6 @@ body {
     color: #555;
 }
 
-/* ─── أزرار قاعدة البيانات JSON ───────────────────────────────── */
 .db-json-row {
     display: flex;
     gap: 10px;
@@ -1120,7 +1098,6 @@ body {
     font-weight: 800;
 }
 
-/* ─── تنبيه تغيير الكود عند تغيير فترة الاشتراك ───────────────── */
 .code-change-notice {
     background: #fff8e1;
     border: 1px solid #ffb300;
@@ -1147,7 +1124,6 @@ body {
 #btn-regenerate-code:active { transform: scale(0.97); }
 #btn-regenerate-code.hidden { display: none; }
 
-/* ─── فلاتر الباقات ─────────────────────────────────────────── */
 .plan-filters {
     margin-top: 16px;
     padding-top: 16px;
@@ -1232,7 +1208,6 @@ body {
     color: #fff;
 }
 
-/* ─── بطاقات إحصائية للباقات ─────────────────────────────────── */
 .plan-stats-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
@@ -1282,16 +1257,12 @@ body {
     display: block;
 }
 
-/* ─── تحسين جدول البيانات: عمود الفترة المنقضية ──────────────── */
 .data-table td .elapsed-cell { padding: 0; }
 .data-table th:nth-child(7),
 .data-table td:nth-child(7) {
     min-width: 160px;
 }
 
-/* ═══════════════════════════════════════════════════════════
-   تحسينات إضافية — شريط التقدم في نافذة التفاصيل
-   ═══════════════════════════════════════════════════════════ */
 .time-progress {
     display: flex;
     align-items: center;
@@ -1415,10 +1386,90 @@ body {
     margin-bottom: 12px;
 }
 
-/* ═══════════════════════════════════════════════════════════
-   التجاوب — دعم العناصر الجديدة على الموبايل
-   ═══════════════════════════════════════════════════════════ */
+/* ============================================================
+   التجاوب — سطح المكتب / التابلت / الجوال
+   ============================================================ */
+@media (max-width: 1280px) {
+    .stats-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
+@media (max-width: 1024px) {
+    .main-content { padding: 16px; }
+    .stats-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
 @media (max-width: 768px) {
+    body { overflow-y: auto; }
+    .sidebar { transform: translateX(100%); }
+    .sidebar.active { transform: translateX(0); }
+
+    .main-content {
+        margin-right: 0;
+        width: 100%;
+        padding: 12px 12px 20px;
+        height: auto;
+        min-height: 100vh;
+    }
+
+    .menu-toggle { display: flex; }
+
+    .top-header {
+        background: var(--primary);
+        padding: 12px 16px;
+        border-radius: 12px;
+        color: #fff;
+        margin-bottom: 16px;
+        flex-direction: row-reverse;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .menu-toggle span { background: #fff; }
+    .header-title { text-align: center; flex: 1; }
+    .header-title h1 { color: #fff; font-size: 16px; }
+    .header-title p { color: #a5b4fc; font-size: 11px; }
+    .user-profile { flex-direction: row-reverse; }
+    .user-avatar { width: 36px; height: 36px; font-size: 18px; background: rgba(255,255,255,0.2); color: #fff; }
+    .user-info { text-align: right; display: none; }
+
+    .stats-grid { gap: 8px; margin-bottom: 16px; grid-template-columns: repeat(2, 1fr); }
+    .stat-card { padding: 10px; flex-direction: column; text-align: center; gap: 4px; }
+    .stat-icon { width: 32px; height: 32px; font-size: 16px; border-radius: 8px; }
+    .stat-value { font-size: 18px; }
+    .stat-label { font-size: 10px; }
+
+    .btn-add-main { padding: 12px; font-size: 15px; margin-bottom: 16px; }
+
+    .filter-section { padding: 12px; margin-bottom: 16px; }
+    .filter-header { display: none; }
+    .search-bar input { padding: 10px 36px 10px 12px; font-size: 13px; }
+    .pill { padding: 6px 12px; font-size: 11px; }
+
+    .action-row { flex-direction: column-reverse; gap: 10px; align-items: stretch; }
+    .refresh-info { justify-content: center; font-size: 12px; }
+
+    .table-responsive {
+        max-height: 350px;
+        border-radius: 12px;
+    }
+    .data-table th, .data-table td {
+        padding: 10px 8px;
+        font-size: 12px;
+    }
+
+    .pagination-row { padding: 12px; font-size: 12px; }
+
+    .modal-overlay { align-items: flex-end; }
+    .modal-content { max-width: 100%; border-radius: 20px 20px 0 0; max-height: 85vh; }
+    .details-modal { max-width: 100% !important; }
+    .details-body { max-height: 70vh; padding: 16px; }
+    .modal-grid { grid-template-columns: 1fr; gap: 12px; padding: 16px; }
+    .modal-footer { padding: 16px; }
+    .btn-save, .btn-cancel { flex: 1; padding: 14px; }
+
+    .user-details-card { grid-template-columns: 1fr; }
+    .details-row { flex-direction: column; gap: 2px; align-items: flex-start; }
+    .details-value { text-align: right; }
+
     .overlay-modal {
         align-items: flex-end;
         padding: 0;
@@ -1550,4 +1601,23 @@ body {
     .review-table { font-size: 11px; }
     .review-table th, .review-table td { padding: 6px; }
     .review-modal { max-width: 100% !important; }
+
+    /* قائمة الخيارات المتقدمة على الجوال */
+    .adv-dropdown {
+        left: auto;
+        right: 0;
+        min-width: 170px;
+    }
+    .adv-toggle {
+        padding: 0 8px;
+        font-size: 14px;
+        min-width: 28px;
+        height: 28px;
+    }
+    .action-btns { gap: 4px; }
+    .action-btns > button {
+        width: 28px;
+        height: 28px;
+        font-size: 12px;
+    }
 }
