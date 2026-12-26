@@ -2,6 +2,7 @@
 #  database.py — النسخة الكاملة (PostgreSQL)
 #  يشمل: الاتصال + create_all + ترحيل أعمدة الربط/الاستعادة/التدقيق
 #         + الفهارس الفريدة + backfill + إصلاح contacts
+#         + فهرس فريد على account_id (جديد)
 # ═══════════════════════════════════════════════════════════════════
 
 import os
@@ -126,6 +127,15 @@ _SUBSCRIPTION_COLUMN_MIGRATIONS = [
     ON subscription_codes(bound_phone)
     WHERE bound_phone IS NOT NULL
     """,
+
+    # ═══════════════════════════════════════════════════════
+    #  جديد — فهرس فريد على account_id (معرّف واحد = كود واحد)
+    # ═══════════════════════════════════════════════════════
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_sub_account_id
+    ON subscription_codes(account_id)
+    WHERE account_id IS NOT NULL AND account_id <> ''
+    """,
 ]
 
 
@@ -155,7 +165,6 @@ _USAGE_LOG_COLUMN_MIGRATIONS = [
 # ═══════════════════════════════════════════════════════════════════
 
 _CONTACTS_MIGRATIONS = [
-    # ─── إنشاء الجدول إن لم يكن موجوداً ───
     """
     CREATE TABLE IF NOT EXISTS contacts (
         id SERIAL PRIMARY KEY,
@@ -170,7 +179,6 @@ _CONTACTS_MIGRATIONS = [
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
     """,
-    # ─── ضمان وجود الأعمدة (للجداول القديمة) ───
     "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS device_id VARCHAR",
     "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS account_id VARCHAR(190)",
     "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS name VARCHAR(120)",
@@ -180,7 +188,6 @@ _CONTACTS_MIGRATIONS = [
     "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS extra_json TEXT",
     "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS saved_at TIMESTAMPTZ DEFAULT NOW()",
     "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()",
-    # ─── الفهارس (بعد ضمان الأعمدة) ───
     "CREATE INDEX IF NOT EXISTS ix_contacts_device ON contacts(device_id)",
     "CREATE INDEX IF NOT EXISTS ix_contacts_account ON contacts(account_id)",
     "CREATE INDEX IF NOT EXISTS ix_contacts_phone ON contacts(phone)",
