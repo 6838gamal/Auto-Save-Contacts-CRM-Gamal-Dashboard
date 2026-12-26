@@ -647,14 +647,8 @@ body {
     .details-value { text-align: right; }
 }
 
-
-
-
-
-
 /* ═══════════════════════════════════════════════════════════
-   الإضافات الجديدة — ربط الإيميل/الرقم + رموز الاستعادة + التدقيق
-   (متوافقة مع index.html الموسّع)
+   الإضافات — ربط الإيميل/الرقم + رموز الاستعادة + التدقيق
    ═══════════════════════════════════════════════════════════ */
 
 /* ─── شارات الربط ─────────────────────────────────────────── */
@@ -724,6 +718,15 @@ body {
     border-color: #fef3c7;
 }
 .amber .stat-icon { background: #fef3c7; color: #d97706; }
+
+.stat-card.indigo {
+    background: linear-gradient(to left, #fff, #eef2ff);
+    border-color: #e0e7ff;
+}
+.indigo .stat-icon {
+    background: #e0e7ff;
+    color: #4f46e5;
+}
 
 /* ─── النوافذ المنبثقة الجديدة (overlay-modal) ─────────────── */
 .overlay-modal {
@@ -929,7 +932,6 @@ body {
     font-size: 11px;
     white-space: nowrap;
 }
-/* ألوان حسب نوع الإجراء */
 .audit-action[data-action*="bind"]      { background: #e3f2fd; color: #1565c0; }
 .audit-action[data-action*="unbind"]    { background: #ffebee; color: #c62828; }
 .audit-action[data-action*="recovery"]  { background: #fff3e0; color: #e65100; }
@@ -997,117 +999,8 @@ body {
 }
 
 /* ═══════════════════════════════════════════════════════════
-   التجاوب — دعم النوافذ الجديدة على الموبايل
+   الفترة المنقضية + فلاتر الباقات + JSON
    ═══════════════════════════════════════════════════════════ */
-@media (max-width: 768px) {
-    /* بطاقات الإحصاء: 3 أعمدة → 2 */
-    .stats-grid {
-        grid-template-columns: repeat(2, 1fr);
-    }
-
-    /* النوافذ الجديدة */
-    .overlay-modal {
-        align-items: flex-end;
-        padding: 0;
-    }
-    .overlay-card {
-        max-width: 100%;
-        border-radius: 20px 20px 0 0;
-        max-height: 90vh;
-        padding: 16px;
-    }
-    .overlay-card h3 {
-        font-size: 16px;
-        margin-bottom: 12px;
-        padding-bottom: 10px;
-    }
-    .overlay-actions button {
-        flex: 1;
-        padding: 14px;
-    }
-
-    /* صفوف النموذج الأفقية */
-    .form-row-inline {
-        flex-direction: column;
-        gap: 10px;
-    }
-    .form-row-inline > button {
-        width: 100%;
-    }
-
-    /* رمز الاستعادة */
-    .recovery-code-display {
-        font-size: 16px;
-        letter-spacing: 1px;
-        padding: 14px;
-    }
-
-    /* جدول التدقيق — تمرير أفقي */
-    .audit-table {
-        font-size: 11px;
-        display: block;
-        overflow-x: auto;
-        white-space: nowrap;
-    }
-    .audit-table th,
-    .audit-table td {
-        padding: 8px 6px;
-    }
-    .audit-action {
-        font-size: 10px;
-    }
-
-    /* إخفاء عمود السبب على الموبايل لضيق المساحة */
-    .audit-table th:nth-child(7),
-    .audit-table td:nth-child(7) {
-        display: none;
-    }
-
-    /* شارات الربط */
-    .binding-badge {
-        font-size: 10px;
-        padding: 2px 6px;
-    }
-    .recovery-badge { font-size: 10px; }
-
-    /* زر OTP */
-    .otp-block input {
-        max-width: 100%;
-        font-size: 18px;
-        letter-spacing: 4px;
-    }
-
-    /* تفاصيل السجل داخل النافذة */
-    #recovery-list .details-row {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 8px;
-    }
-    #recovery-list .details-value {
-        justify-content: flex-start;
-    }
-}
-
-/* ═══════════════════════════════════════════════════════════
-   الوضع الداكن (اختياري — جاهز للتفعيل)
-   ═══════════════════════════════════════════════════════════ */
-@media (prefers-color-scheme: dark) {
-    /* يمكن إضافته لاحقًا بعد اختبار الوضع الفاتح بالكامل */
-}
-
-
-
-
-
-
-
-
-
-
-/* ═══════════════════════════════════════════════════════════════════
-   الإضافات الجديدة — الفترة المنقضية + فلاتر الباقات + JSON
-   (متوافقة مع index.html الموسّع)
-   ═══════════════════════════════════════════════════════════════════ */
 
 /* ─── عمود الفترة المنقضية في الجدول ─────────────────────────── */
 .elapsed-cell {
@@ -1159,16 +1052,6 @@ body {
     font-size: 0.7em;
     font-weight: 800;
     color: #555;
-}
-
-/* ─── بطاقة إحصائية indigo (متوسط الفترة المنقضية) ────────────── */
-.stat-card.indigo {
-    background: linear-gradient(to left, #fff, #eef2ff);
-    border-color: #e0e7ff;
-}
-.indigo .stat-icon {
-    background: #e0e7ff;
-    color: #4f46e5;
 }
 
 /* ─── أزرار قاعدة البيانات JSON ───────────────────────────────── */
@@ -1251,7 +1134,6 @@ body {
 }
 .code-change-notice.hidden { display: none; }
 
-/* زر إعادة توليد الكود */
 #btn-regenerate-code {
     transition: transform 0.15s, background 0.2s, box-shadow 0.2s;
     font-family: inherit;
@@ -1328,7 +1210,6 @@ body {
     color: #fff;
 }
 
-/* زر "بدون اشتراك" — بلون أحمر مميز */
 .plan-pill.no-sub {
     border-color: #e57373;
     color: #c62828;
@@ -1379,12 +1260,8 @@ body {
     border-color: var(--primary);
     box-shadow: 0 4px 14px rgba(30, 75, 207, 0.2);
 }
-.plan-stat-card.no-sub {
-    border-top-color: #c62828;
-}
-.plan-stat-card.no-sub:hover {
-    border-color: #c62828;
-}
+.plan-stat-card.no-sub { border-top-color: #c62828; }
+.plan-stat-card.no-sub:hover { border-color: #c62828; }
 .plan-stat-card.no-sub.active {
     background: #ffebee;
     border-color: #c62828;
@@ -1412,97 +1289,9 @@ body {
     min-width: 160px;
 }
 
-/* ═══════════════════════════════════════════════════════════════════
-   التجاوب — دعم العناصر الجديدة على الموبايل
-   ═══════════════════════════════════════════════════════════════════ */
-@media (max-width: 768px) {
-    /* فلاتر الباقات — تمرير أفقي */
-    .plan-pills {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        padding-bottom: 6px;
-        -webkit-overflow-scrolling: touch;
-    }
-    .plan-pills::-webkit-scrollbar { display: none; }
-    .plan-pill {
-        padding: 6px 12px;
-        font-size: 11px;
-        flex-shrink: 0;
-    }
-    .plan-pill .plan-count {
-        font-size: 10px;
-        padding: 1px 6px;
-    }
-    .plan-filters-title {
-        font-size: 12px;
-        margin-bottom: 8px;
-    }
-
-    /* بطاقات الباقات — 2 أعمدة */
-    .plan-stats-grid {
-        grid-template-columns: repeat(2, 1fr);
-        gap: 8px;
-        margin: 12px 0 16px;
-    }
-    .plan-stat-card {
-        padding: 10px 6px;
-    }
-    .plan-stat-card .plan-stat-value {
-        font-size: 20px;
-    }
-    .plan-stat-card .plan-stat-label {
-        font-size: 10px;
-    }
-
-    /* أزرار JSON — عمود واحد */
-    .db-json-row {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 8px;
-        margin-top: 12px;
-        padding-top: 12px;
-    }
-    .btn-db-export,
-    .btn-db-import {
-        width: 100%;
-        justify-content: center;
-        padding: 12px;
-        font-size: 12px;
-    }
-    .db-json-status {
-        text-align: center;
-        font-size: 12px;
-    }
-
-    /* خلية الفترة المنقضية */
-    .elapsed-cell {
-        min-width: 120px;
-    }
-    .elapsed-time {
-        font-size: 11px;
-    }
-    .elapsed-sub {
-        font-size: 10px;
-    }
-    .elapsed-bar {
-        height: 6px;
-    }
-
-    /* تنبيه تغيير الكود */
-    .code-change-notice {
-        font-size: 12px;
-        padding: 8px 10px;
-    }
-    #btn-regenerate-code {
-        width: 100%;
-        padding: 10px;
-        font-size: 12px;
-    }
-}
-
-/* ═══════════════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════════════════
    تحسينات إضافية — شريط التقدم في نافذة التفاصيل
-   ═══════════════════════════════════════════════════════════════════ */
+   ═══════════════════════════════════════════════════════════ */
 .time-progress {
     display: flex;
     align-items: center;
@@ -1525,3 +1314,240 @@ body {
 .time-progress-fill.warn   { background: linear-gradient(90deg, #f59e0b, #f97316); }
 .time-progress-fill.danger { background: linear-gradient(90deg, #ef4444, #dc2626); }
 
+/* ═══════════════════════════════════════════════════════════
+   شاشة مراجعة التصدير + معاينة الاستيراد
+   ═══════════════════════════════════════════════════════════ */
+.review-modal { max-width: 960px !important; }
+
+.review-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+}
+.review-stat {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    text-align: center;
+}
+.review-stat .num { font-size: 22px; font-weight: 800; color: var(--primary); display: block; }
+.review-stat .lbl { font-size: 12px; color: var(--text-muted); font-weight: 700; }
+.review-stat.ok   .num { color: #2e7d32; }
+.review-stat.warn .num { color: #e65100; }
+.review-stat.err  .num { color: #c62828; }
+
+.review-table-wrap {
+    max-height: 45vh;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 12px;
+}
+.review-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+}
+.review-table th {
+    background: #f1f5f9;
+    padding: 8px;
+    text-align: right;
+    font-weight: 800;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    white-space: nowrap;
+}
+.review-table td {
+    padding: 7px 8px;
+    border-bottom: 1px solid #eef2f7;
+    white-space: nowrap;
+}
+.review-table tr:last-child td { border-bottom: none; }
+.review-table tr:hover td { background: #f8fafc; }
+
+.review-tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 800;
+}
+.review-tag.new      { background: #dcfce7; color: #166534; }
+.review-tag.dup      { background: #fef3c7; color: #92400e; }
+.review-tag.conflict { background: #fee2e2; color: #b91c1c; }
+.review-tag.same     { background: #e2e8f0; color: #475569; }
+
+.review-section-title {
+    font-size: 14px;
+    font-weight: 800;
+    margin: 14px 0 8px;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.review-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: #f8fafc;
+    border-radius: 10px;
+    margin-bottom: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.review-option input { width: 18px; height: 18px; cursor: pointer; }
+
+.review-warning {
+    background: #fff8e1;
+    border: 1px solid #ffb300;
+    color: #8d6e00;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 12px;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   التجاوب — دعم العناصر الجديدة على الموبايل
+   ═══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+    .overlay-modal {
+        align-items: flex-end;
+        padding: 0;
+    }
+    .overlay-card {
+        max-width: 100%;
+        border-radius: 20px 20px 0 0;
+        max-height: 90vh;
+        padding: 16px;
+    }
+    .overlay-card h3 {
+        font-size: 16px;
+        margin-bottom: 12px;
+        padding-bottom: 10px;
+    }
+    .overlay-actions button {
+        flex: 1;
+        padding: 14px;
+    }
+
+    .form-row-inline {
+        flex-direction: column;
+        gap: 10px;
+    }
+    .form-row-inline > button {
+        width: 100%;
+    }
+
+    .recovery-code-display {
+        font-size: 16px;
+        letter-spacing: 1px;
+        padding: 14px;
+    }
+
+    .audit-table {
+        font-size: 11px;
+        display: block;
+        overflow-x: auto;
+        white-space: nowrap;
+    }
+    .audit-table th,
+    .audit-table td {
+        padding: 8px 6px;
+    }
+    .audit-action { font-size: 10px; }
+
+    .audit-table th:nth-child(7),
+    .audit-table td:nth-child(7) { display: none; }
+
+    .binding-badge { font-size: 10px; padding: 2px 6px; }
+    .recovery-badge { font-size: 10px; }
+
+    .otp-block input {
+        max-width: 100%;
+        font-size: 18px;
+        letter-spacing: 4px;
+    }
+
+    #recovery-list .details-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+    #recovery-list .details-value {
+        justify-content: flex-start;
+    }
+
+    .plan-pills {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 6px;
+        -webkit-overflow-scrolling: touch;
+    }
+    .plan-pills::-webkit-scrollbar { display: none; }
+    .plan-pill {
+        padding: 6px 12px;
+        font-size: 11px;
+        flex-shrink: 0;
+    }
+    .plan-pill .plan-count {
+        font-size: 10px;
+        padding: 1px 6px;
+    }
+    .plan-filters-title {
+        font-size: 12px;
+        margin-bottom: 8px;
+    }
+
+    .plan-stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
+        margin: 12px 0 16px;
+    }
+    .plan-stat-card { padding: 10px 6px; }
+    .plan-stat-card .plan-stat-value { font-size: 20px; }
+    .plan-stat-card .plan-stat-label { font-size: 10px; }
+
+    .db-json-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        margin-top: 12px;
+        padding-top: 12px;
+    }
+    .btn-db-export,
+    .btn-db-import {
+        width: 100%;
+        justify-content: center;
+        padding: 12px;
+        font-size: 12px;
+    }
+    .db-json-status { text-align: center; font-size: 12px; }
+
+    .elapsed-cell { min-width: 120px; }
+    .elapsed-time { font-size: 11px; }
+    .elapsed-sub { font-size: 10px; }
+    .elapsed-bar { height: 6px; }
+
+    .code-change-notice {
+        font-size: 12px;
+        padding: 8px 10px;
+    }
+    #btn-regenerate-code {
+        width: 100%;
+        padding: 10px;
+        font-size: 12px;
+    }
+
+    .review-table { font-size: 11px; }
+    .review-table th, .review-table td { padding: 6px; }
+    .review-modal { max-width: 100% !important; }
+}
